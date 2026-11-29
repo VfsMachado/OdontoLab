@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   CalendarClock,
+  Pencil,
   CheckCircle2,
   Clock,
   Layers,
@@ -18,7 +19,7 @@ import {
   STATUS_LABEL,
   aguardaValidacao,
   pendenciasConclusao,
-  podeRemarcar,
+  podeEditarAtendimento,
   proximaAcao,
   validarTransicao,
 } from '../../domain/atendimento'
@@ -146,9 +147,9 @@ function Cartao({ a, onConcluido }: { a: Atendimento; onConcluido: (a: Atendimen
             <ShieldCheck size={12} /> Validar
           </button>
         )}
-        {podeRemarcar(usuario, a) && (
+        {podeEditarAtendimento(usuario, a) && (
           <button className="sm" onClick={() => setRemarcando(true)}>
-            <CalendarClock size={12} /> Remarcar
+            <Pencil size={12} /> Editar
           </button>
         )}
         {(a.status === 'AG' || a.status === 'FI') && pode(usuario, 'atendimento.cancelar') && (
@@ -368,12 +369,12 @@ export default function AtendimentosPage() {
                             {prox.rotulo}
                           </button>
                         )}
-                        {podeRemarcar(usuario, a) && (
+                        {podeEditarAtendimento(usuario, a) && (
                           <button className="sm" onClick={() => setRemarcar(a)}>
-                            <CalendarClock size={12} /> Remarcar
+                            <Pencil size={12} /> Editar
                           </button>
                         )}
-                        {!(prox && executavel) && !podeRemarcar(usuario, a) && <span className="mut">—</span>}
+                        {!(prox && executavel) && !podeEditarAtendimento(usuario, a) && <span className="mut">—</span>}
                       </div>
                     </td>
                   </tr>

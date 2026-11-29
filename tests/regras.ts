@@ -273,5 +273,37 @@ ok('retorno de outro paciente é recusado', !executarAcao(2, 'criarAtendimento',
 ok('recepção agenda o retorno', executarAcao(2, 'criarAtendimento', [ret]).ok)
 ok('retorno fica vinculado ao atendimento', dadosAtuais().atendimentos.some((x) => x.retornoDeId === emC.id && x.status === 'AG'))
 
+// --- admin chamando da fila vira responsável
+iniciarEstado(structuredClone(dadosSeed))
+const naFila = dadosAtuais().atendimentos.find((x) => x.status === 'FI' && !x.alunoId)
+if (naFila) {
+  ok('admin chama da fila', executarAcao(1, 'moverStatus', [naFila.id, 'EM']).ok)
+  const emAdm = dadosAtuais().atendimentos.find((x) => x.id === naFila.id)!
+  ok('admin fica como responsável', emAdm.alunoId === 1 && emAdm.supervisorId === 1)
+  ok('sem procedimento o admin não conclui', !executarAcao(1, 'moverStatus', [naFila.id, 'CO']).ok)
+}
+
+// --- editar atendimento em andamento (trocar dentista)
+import { podeEditarAtendimento } from '../src/domain/atendimento'
+iniciarEstado(structuredClone(dadosSeed))
+const emE = dadosAtuais().atendimentos.find((x) => x.status === 'EM' && x.alunoId)!
+const colega = dadosSeed.usuarios.find(
+  (u) => u.perfil === 'ALUNO' && u.ativo && u.id !== emE.alunoId && u.especialidadeIds.includes(emE.especialidadeId) &&
+    !dadosSeed.atendimentos.some((x) => x.status === 'EM' && x.alunoId === u.id),
+)
+ok('recepção edita atendimento em cadeira', podeEditarAtendimento(recepcao, emE))
+ok('aluno NÃO edita atendimento em cadeira', !podeEditarAtendimento(dadosSeed.usuarios.find((u) => u.id === emE.alunoId)!, emE))
+ok('em cadeira não muda a data', !executarAcao(2, 'editarAtendimento', [emE.id, { data: '2030-01-01', hora: emE.hora, alunoId: emE.alunoId }]).ok)
+ok('em cadeira não fica sem responsável', !executarAcao(2, 'editarAtendimento', [emE.id, { data: emE.data, hora: emE.hora }]).ok)
+const forasteiro = dadosSeed.usuarios.find((u) => u.perfil === 'ALUNO' && !u.especialidadeIds.includes(emE.especialidadeId))!
+ok('responsável de outra especialidade recusado', !executarAcao(2, 'editarAtendimento', [emE.id, { data: emE.data, hora: emE.hora, alunoId: forasteiro.id }]).ok)
+if (colega) {
+  ok('recepção troca o dentista', executarAcao(2, 'editarAtendimento', [emE.id, { data: emE.data, hora: emE.hora, alunoId: colega.id }]).ok)
+  const trocado = dadosAtuais().atendimentos.find((x) => x.id === emE.id)!
+  ok('novo responsável e supervisor gravados', trocado.alunoId === colega.id && trocado.supervisorId === (colega.supervisorId ?? emE.supervisorId))
+}
+const concluido = dadosAtuais().atendimentos.find((x) => x.status === 'CO')!
+ok('atendimento concluído não é editável', !podeEditarAtendimento(admin, concluido))
+
 console.log(`\n${falhas === 0 ? 'TODAS AS VERIFICAÇÕES PASSARAM' : `${falhas} FALHA(S)`}`)
 process.exit(falhas === 0 ? 0 : 1)

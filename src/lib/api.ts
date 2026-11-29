@@ -8,6 +8,7 @@
 
 import {
   aguardaValidacao,
+  podeEditarAtendimento,
   podeRemarcar,
   validarTransicao,
 } from '../domain/atendimento'
@@ -164,7 +165,8 @@ export function moverStatus(id: number, para: StatusAtendimento, motivo?: string
     if (ator.perfil === 'ALUNO') {
       alunoId = ator.id
       supervisorId = ator.supervisorId ?? undefined
-    } else if (ator.perfil === 'PROFESSOR') {
+    } else if (ator.perfil === 'PROFESSOR' || ator.perfil === 'ADMIN') {
+      // Professor/admin que chamam o paciente ficam como responsáveis pelo atendimento.
       supervisorId = ator.id
       alunoId = a.alunoId ?? ator.id
     }
@@ -356,6 +358,59 @@ export function criarAtendimento(d: NovoAtendimento): boolean {
 }
 
 /**
+ * Paciente já chegou (fila) ou está em cadeira: só muda o responsável e a
+ * observação. Data, horário e especialidade ficam como estão.
+ */
+function editarEmAndamento(
+  s: State,
+  ator: Usuario,
+  a: Atendimento,
+  d: { data?: string; hora?: string; alunoId?: number; observacoes?: string },
+): boolean {
+  if (!podeEditarAtendimento(ator, a)) return negar('Você não pode editar este atendimento.')
+  if ((d.data && d.data !== a.data) || (d.hora && d.hora !== a.hora))
+    return negar('O paciente já chegou: data e horário não mudam mais. Troque só o responsável.')
+
+  const novoId = d.alunoId ? Number(d.alunoId) : undefined
+  if (a.status === 'EM' && !novoId) return negar('Atendimento em cadeira precisa de um responsável.')
+  const novo = novoId ? s.usuarios.find((u) => u.id === novoId) : undefined
+  if (novoId && (!novo || !novo.ativo || (novo.perfil !== 'ALUNO' && novo.perfil !== 'PROFESSOR' && novo.perfil !== 'ADMIN')))
+    return negar('Escolha um aluno ou professor ativo.')
+  if (novo && novo.perfil !== 'ADMIN' && !novo.especialidadeIds.includes(a.especialidadeId))
+    return negar(`${novo.nome} não atua nesta especialidade.`)
+  if (novo && a.status === 'EM' && novo.id !== a.alunoId) {
+    const ocupado = s.atendimentos.some(
+      (x) => x.id !== a.id && x.status === 'EM' && (x.alunoId === novo.id || x.supervisorId === novo.id),
+    )
+    if (ocupado) return negar(`${novo.nome} já está com outro paciente em atendimento.`)
+  }
+
+  // Supervisor: o próprio professor/admin; para aluno, o supervisor dele (ou mantém o atual).
+  const supervisorId = !novo
+    ? a.supervisorId
+    : novo.perfil === 'ALUNO'
+      ? (novo.supervisorId ?? a.supervisorId)
+      : novo.id
+  const obs = typeof d.observacoes === 'string' ? d.observacoes.trim().slice(0, 500) : a.observacoes
+  const antes = s.usuarios.find((u) => u.id === a.alunoId)?.nome ?? 'sem responsável'
+
+  setState((st) => ({
+    atendimentos: st.atendimentos.map((x) =>
+      x.id === a.id ? { ...x, alunoId: novo?.id, supervisorId, observacoes: obs || undefined } : x,
+    ),
+  }))
+  const mudou = novo?.id !== a.alunoId
+  auditar(
+    'atendimento.editar',
+    'atendimento',
+    a.id,
+    mudou ? `Responsável: ${antes} → ${novo?.nome ?? 'sem responsável'}` : 'Observação alterada',
+  )
+  toast(mudou ? `Responsável alterado para ${novo?.nome ?? 'ninguém (definir ao chamar)'}.` : 'Atendimento atualizado.')
+  return true
+}
+
+/**
  * Remarca/edita um atendimento ainda "Agendado": data, horário, responsável e
  * procedimento previsto. Paciente e especialidade não mudam (para isso,
  * cancele e agende de novo).
@@ -368,9 +423,10 @@ export function editarAtendimento(
   const ator = usuarioAtual(s)
   const a = s.atendimentos.find((x) => x.id === id)
   if (!a) return negar('Atendimento não encontrado.')
-  if (a.status !== 'AG') return negar('Só é possível remarcar atendimentos que ainda estão agendados.')
-  if (!podeRemarcar(ator, a)) return negar('Você não pode remarcar este atendimento.')
   if (!d || typeof d !== 'object') return negar('Dados inválidos.')
+  if (a.status === 'FI' || a.status === 'EM') return editarEmAndamento(s, ator, a, d)
+  if (a.status !== 'AG') return negar('Atendimento encerrado não pode ser editado.')
+  if (!podeRemarcar(ator, a)) return negar('Você não pode remarcar este atendimento.')
   if (String(d.data) < dataISO()) return negar('Escolha uma data a partir de hoje.')
 
   // Aluno não troca o responsável: o atendimento continua sendo dele.

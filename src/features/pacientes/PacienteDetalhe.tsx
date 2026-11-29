@@ -17,7 +17,7 @@ import {
 } from 'lucide-react'
 import type { Atendimento } from '../../domain/types'
 import type { Acao } from '../../domain/perfis'
-import { STATUS_LABEL, aguardaValidacao, podeRemarcar } from '../../domain/atendimento'
+import { STATUS_LABEL, aguardaValidacao, podeEditarAtendimento } from '../../domain/atendimento'
 import { pacientesVisiveis, temHistoricoForaDoEscopo } from '../../domain/consultas'
 import { dentroDoEscopo } from '../../domain/perfis'
 import { validarAtendimento } from '../../lib/acoes'
@@ -145,6 +145,7 @@ export default function PacienteDetalhe() {
           atendimento={emCurso}
           onIrParaEvolucao={() => setAba('evo')}
           onConcluido={(a) => setRetornoDe(a)}
+          onEditar={(a) => setRemarcar(a)}
         />
       )}
 
@@ -299,9 +300,9 @@ export default function PacienteDetalhe() {
                     {aguardaValidacao(a) && ' · aguardando validação'}
                     {a.status === 'CA' && a.motivoCancelamento && ` · motivo: ${a.motivoCancelamento}`}
                   </span>
-                  {podeRemarcar(usuario, a) && (
+                  {podeEditarAtendimento(usuario, a) && (
                     <button className="sm" style={{ marginTop: 8 }} onClick={() => setRemarcar(a)}>
-                      <Calendar size={12} /> Remarcar
+                      <Pencil size={12} /> Editar
                     </button>
                   )}
                 </div>

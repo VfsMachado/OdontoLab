@@ -4,9 +4,9 @@
 // ============================================================================
 
 import { useState } from 'react'
-import { CheckCircle2, Circle, ClipboardList, Plus, RotateCcw, ShieldCheck, X } from 'lucide-react'
+import { CheckCircle2, Circle, ClipboardList, Plus, RotateCcw, ShieldCheck, UserCog, X } from 'lucide-react'
 import type { Atendimento } from '../../domain/types'
-import { pendenciasConclusao, validarTransicao } from '../../domain/atendimento'
+import { pendenciasConclusao, podeEditarAtendimento, validarTransicao } from '../../domain/atendimento'
 import { POLITICAS } from '../../domain/politicas'
 import { moverStatus, registrarProcedimento, removerProcedimento } from '../../lib/acoes'
 import { usePode, useStore, useUsuario } from '../../lib/store'
@@ -17,9 +17,11 @@ interface Props {
   onIrParaEvolucao: () => void
   /** Chamado depois de concluir (para abrir o agendamento do retorno). */
   onConcluido?: (a: Atendimento) => void
+  /** Abre a edição (trocar responsável). */
+  onEditar?: (a: Atendimento) => void
 }
 
-export default function PainelAtendimento({ atendimento: a, onIrParaEvolucao, onConcluido }: Props) {
+export default function PainelAtendimento({ atendimento: a, onIrParaEvolucao, onConcluido, onEditar }: Props) {
   const usuario = useUsuario()
   const pode = usePode()
   const usuarios = useStore((s) => s.usuarios)
@@ -54,9 +56,14 @@ export default function PainelAtendimento({ atendimento: a, onIrParaEvolucao, on
         <div>
           <b>Atendimento em curso</b>
           <span className="mut">
-            {especialidade?.nome ?? '—'} · {a.hora} · {aluno?.nome ?? 'sem aluno'}
+            {especialidade?.nome ?? '—'} · {a.hora} · {aluno?.nome ?? 'sem responsável'}
           </span>
         </div>
+        {onEditar && podeEditarAtendimento(usuario, a) && (
+          <button type="button" className="sm" style={{ marginLeft: 'auto' }} onClick={() => onEditar(a)}>
+            <UserCog size={13} /> Trocar responsável
+          </button>
+        )}
       </div>
 
       <div className="painel-corpo">

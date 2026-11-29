@@ -49,6 +49,9 @@ Agendado ──check-in (recepção)──► Fila de espera ──aluno puxa─
   concluir; aluno/recepção deixam pendente para o professor.
 - Agendamentos podem ser **remarcados** enquanto estão "Agendado", sem choque de horário do
   aluno ou do paciente.
+- Com o paciente na fila ou em cadeira, recepção/professor/admin podem **trocar o dentista
+  responsável** (botão "Editar" ou "Trocar responsável" no prontuário). Atendimento encerrado
+  não é editável.
 - Aluno só ocupa uma cadeira por vez.
 - Conclusão do aluno fica **aguardando validação** do supervisor (política configurável).
 - Professor pode validar ou reabrir para correção.

@@ -41,6 +41,8 @@ export default function AgendamentoModal({ atendimento: a, retornoDe: r, inicial
 
   const procAtual = a ? procedimentos.find((p) => p.nome === a.procedimentos[0] && p.especialidadeId === a.especialidadeId) : undefined
   const base = a ?? r
+  // Paciente já chegou (fila) ou está em cadeira: só responsável e observação mudam.
+  const emAndamento = !!a && (a.status === 'FI' || a.status === 'EM')
   const [v, setV] = useState({
     pacienteId: base ? String(base.pacienteId) : '',
     especialidadeId: String(base?.especialidadeId ?? especialidadesOk[0]?.id ?? ''),
@@ -58,15 +60,19 @@ export default function AgendamentoModal({ atendimento: a, retornoDe: r, inicial
 
   const espId = Number(v.especialidadeId)
   const responsaveis = usuarios.filter(
-    (u) => u.ativo && (u.perfil === 'ALUNO' || u.perfil === 'PROFESSOR') && u.especialidadeIds.includes(espId),
+    (u) =>
+      (u.ativo && (u.perfil === 'ALUNO' || u.perfil === 'PROFESSOR') && u.especialidadeIds.includes(espId)) ||
+      u.id === a?.alunoId, // mantém visível o responsável atual (ex.: admin)
   )
+  const ocupado = (uid: number) =>
+    atendimentos.some((x) => x.id !== a?.id && x.status === 'EM' && (x.alunoId === uid || x.supervisorId === uid))
   const procsDaEsp = procedimentos.filter((p) => p.ativo && p.especialidadeId === espId)
   const proc = procsDaEsp.find((p) => String(p.id) === v.procedimentoId)
   const duracao = proc?.duracaoMin ?? a?.duracaoMin ?? 30
 
   // Aviso antecipado de choque de horário (a regra definitiva é do servidor).
   const conflito = useMemo(() => {
-    if (!v.data || !/^\d{2}:\d{2}$/.test(v.hora)) return null
+    if (emAndamento || !v.data || !/^\d{2}:\d{2}$/.test(v.hora)) return null
     const ini = minutos(v.hora)
     return atendimentos.find(
       (x) =>
@@ -78,12 +84,19 @@ export default function AgendamentoModal({ atendimento: a, retornoDe: r, inicial
         minutos(x.hora) < ini + duracao &&
         ini < minutos(x.hora) + x.duracaoMin,
     )
-  }, [atendimentos, a?.id, v.data, v.hora, v.pacienteId, v.alunoId, duracao])
+  }, [emAndamento, atendimentos, a?.id, v.data, v.hora, v.pacienteId, v.alunoId, duracao])
 
   const erros = {
     pacienteId: !base && !v.pacienteId ? 'Escolha o paciente.' : null,
     especialidadeId: !base && !v.especialidadeId ? 'Escolha a especialidade.' : null,
-    data: !v.data ? 'Informe a data.' : (a || r) && v.data < HOJE ? 'Escolha uma data a partir de hoje.' : null,
+    data: emAndamento
+      ? null
+      : !v.data
+        ? 'Informe a data.'
+        : (a || r) && v.data < HOJE
+          ? 'Escolha uma data a partir de hoje.'
+          : null,
+    alunoId: a?.status === 'EM' && !v.alunoId ? 'Atendimento em cadeira precisa de um responsável.' : null,
     hora: !/^\d{2}:\d{2}$/.test(v.hora) ? 'Informe o horário.' : null,
   }
   const mostra = (k: keyof typeof erros) => (tentou ? erros[k] : null)
@@ -111,9 +124,19 @@ export default function AgendamentoModal({ atendimento: a, retornoDe: r, inicial
   return (
     <Modal
       largo
-      titulo={a ? 'Remarcar / editar agendamento' : r ? 'Atendimento concluído — agendar retorno' : 'Agendar atendimento'}
+      titulo={
+        emAndamento
+          ? `Editar atendimento — ${a!.status === 'EM' ? 'em atendimento' : 'na fila'}`
+          : a
+            ? 'Editar / remarcar agendamento'
+            : r
+              ? 'Atendimento concluído — agendar retorno'
+              : 'Agendar atendimento'
+      }
       subtitulo={
-        a
+        emAndamento
+          ? 'O paciente já chegou: dá para trocar o responsável (dentista) e a observação. Os registros clínicos já feitos continuam com quem os fez.'
+          : a
           ? `Agendado para ${fmtData(a.data)} às ${a.hora}. Paciente e especialidade não mudam — para isso, cancele e agende de novo.`
           : r
             ? 'Combine a data com o paciente antes de ele sair. Se não houver retorno, clique em "Sem retorno".'
@@ -132,7 +155,8 @@ export default function AgendamentoModal({ atendimento: a, retornoDe: r, inicial
             {r ? 'Sem retorno' : 'Cancelar'}
           </button>
           <button className="p" type="submit">
-            <CalendarClock size={15} /> {a ? 'Salvar remarcação' : r ? 'Agendar retorno' : 'Confirmar agendamento'}
+            <CalendarClock size={15} />{' '}
+            {emAndamento ? 'Salvar alterações' : a ? 'Salvar' : r ? 'Agendar retorno' : 'Confirmar agendamento'}
           </button>
         </>
       }
@@ -213,29 +237,46 @@ export default function AgendamentoModal({ atendimento: a, retornoDe: r, inicial
             ) : undefined
           }
         >
-          <input type="date" value={v.data} min={a || r ? HOJE : undefined} onChange={set('data')} />
+          <input
+            type="date"
+            value={v.data}
+            min={(a && !emAndamento) || r ? HOJE : undefined}
+            disabled={emAndamento}
+            onChange={set('data')}
+          />
         </Campo>
         <Campo rotulo="Horário" obrigatorio erro={mostra('hora')} ajuda={`Duração prevista: ${duracao} min`}>
-          <input type="time" value={v.hora} step={900} onChange={set('hora')} />
+          <input type="time" value={v.hora} step={900} disabled={emAndamento} onChange={set('hora')} />
         </Campo>
         <Campo
-          rotulo="Aluno / professor responsável"
+          rotulo={emAndamento ? 'Dentista responsável (aluno / professor)' : 'Aluno / professor responsável'}
+          obrigatorio={a?.status === 'EM'}
           largo
+          erro={mostra('alunoId')}
           ajuda={
             usuario.perfil === 'ALUNO'
               ? 'O atendimento fica no seu nome.'
-              : 'Deixe em branco para o aluno se vincular ao chamar o paciente da fila.'
+              : a?.status === 'EM'
+                ? 'Quem estiver com outro paciente em cadeira não pode assumir.'
+                : 'Deixe em branco para o aluno se vincular ao chamar o paciente da fila.'
           }
         >
           <select value={v.alunoId} onChange={set('alunoId')} disabled={usuario.perfil === 'ALUNO'}>
-            <option value="">— Definir quando chamar da fila —</option>
-            {responsaveis.map((u) => (
-              <option key={u.id} value={u.id}>
-                {u.nome} · {u.perfil === 'ALUNO' ? 'Aluno(a)' : 'Professor(a)'}
-              </option>
-            ))}
+            <option value="" disabled={a?.status === 'EM'}>
+              — Definir quando chamar da fila —
+            </option>
+            {responsaveis.map((u) => {
+              const busy = a?.status === 'EM' && u.id !== a.alunoId && ocupado(u.id)
+              return (
+                <option key={u.id} value={u.id} disabled={busy}>
+                  {u.nome} · {u.perfil === 'ALUNO' ? 'Aluno(a)' : u.perfil === 'ADMIN' ? 'Admin' : 'Professor(a)'}
+                  {busy ? ' — em atendimento' : ''}
+                </option>
+              )
+            })}
           </select>
         </Campo>
+        {!emAndamento && (
         <Campo rotulo="Procedimento previsto" largo>
           <select value={v.procedimentoId} onChange={set('procedimentoId')}>
             <option value="">{a?.procedimentos.length ? `Manter: ${a.procedimentos.join(', ')}` : '— Definir durante o atendimento —'}</option>
@@ -246,6 +287,7 @@ export default function AgendamentoModal({ atendimento: a, retornoDe: r, inicial
             ))}
           </select>
         </Campo>
+        )}
         {a && (
           <Campo rotulo="Observação" largo ajuda="Ex.: remarcado a pedido do paciente.">
             <textarea rows={2} value={v.observacoes} onChange={set('observacoes')} />

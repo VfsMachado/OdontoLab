@@ -144,3 +144,15 @@ export function podeRemarcar(ator: Usuario, a: Atendimento): boolean {
   if (a.status !== 'AG' || !pode(ator, 'agenda.criar') || !dentroDoEscopo(ator, a.especialidadeId)) return false
   return ator.perfil !== 'ALUNO' || a.alunoId === ator.id
 }
+
+/**
+ * Editar um atendimento já em andamento (na fila ou em cadeira): só troca o
+ * responsável e a observação. Recepção, professor e admin, dentro do escopo.
+ * Para "Agendado", vale `podeRemarcar` (que também deixa mudar data e hora).
+ */
+export function podeEditarAtendimento(ator: Usuario, a: Atendimento): boolean {
+  if (a.status === 'AG') return podeRemarcar(ator, a)
+  if (a.status !== 'FI' && a.status !== 'EM') return false
+  if (!pode(ator, 'agenda.criar') || !dentroDoEscopo(ator, a.especialidadeId)) return false
+  return ator.perfil === 'RECEPCAO' || ator.perfil === 'ADMIN' || ator.perfil === 'PROFESSOR'
+}

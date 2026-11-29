@@ -7,7 +7,7 @@ import { usePode, useStore, useUsuario } from '../../lib/store'
 import AcessoNegado from '../../components/AcessoNegado'
 import NovoAtendimentoModal from '../atendimentos/NovoAtendimentoModal'
 import AgendamentoModal from '../atendimentos/AgendamentoModal'
-import { podeRemarcar } from '../../domain/atendimento'
+import { podeEditarAtendimento } from '../../domain/atendimento'
 import type { Atendimento } from '../../domain/types'
 
 const DIAS = ['Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado']
@@ -151,10 +151,10 @@ export default function AgendaPage() {
                             className="chip"
                             onClick={(e) => {
                               e.stopPropagation()
-                              if (podeRemarcar(usuario, a)) setRemarcar(a)
+                              if (podeEditarAtendimento(usuario, a)) setRemarcar(a)
                               else navigate(`/pacientes/${a.pacienteId}`)
                             }}
-                            title={podeRemarcar(usuario, a) ? 'Clique para remarcar ou abrir o prontuário' : 'Abrir prontuário'}
+                            title={podeEditarAtendimento(usuario, a) ? 'Clique para editar/remarcar ou abrir o prontuário' : 'Abrir prontuário'}
                             style={{
                               display: 'block',
                               marginBottom: 4,
