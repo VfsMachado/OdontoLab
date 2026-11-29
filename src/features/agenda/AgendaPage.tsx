@@ -1,0 +1,162 @@
+import { useState } from 'react'
+import { ChevronLeft, ChevronRight, Plus, UserSquare2 } from 'lucide-react'
+import { HOJE } from '../../lib/constants'
+import { useStore } from '../../lib/store'
+import NovoAtendimentoModal from '../atendimentos/NovoAtendimentoModal'
+
+const DIAS = ['Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado']
+const HORAS = [8, 9, 10, 11, 12, 13, 14, 15, 16, 17]
+const SEGUNDA_BASE = '2026-11-23T12:00:00' // segunda-feira da semana da demonstração
+
+export default function AgendaPage() {
+  const atendimentos = useStore((s) => s.atendimentos)
+  const pacientes = useStore((s) => s.pacientes)
+  const dentistas = useStore((s) => s.dentistas)
+  const [semana, setSemana] = useState(0)
+  const [filtro, setFiltro] = useState(0)
+  const [modal, setModal] = useState<{ data?: string; hora?: string } | null>(null)
+
+  const dias = DIAS.map((_, i) => {
+    const d = new Date(SEGUNDA_BASE)
+    d.setDate(d.getDate() + 7 * semana + i)
+    return d.toISOString().slice(0, 10)
+  })
+
+  return (
+    <>
+      <div className="top">
+        <div>
+          <h2>Agenda Semanal</h2>
+          <span className="mut">Grade horária de consultas por profissional e data</span>
+        </div>
+        <button className="p" onClick={() => setModal({})}>
+          <Plus size={16} /> Novo agendamento
+        </button>
+      </div>
+
+      <div className="bar">
+        <div className="tabs">
+          <button onClick={() => setSemana(semana - 1)} aria-label="Semana anterior">
+            <ChevronLeft size={16} /> Anterior
+          </button>
+          <button className={semana === 0 ? 'on' : ''} onClick={() => setSemana(0)}>
+            Esta Semana
+          </button>
+          <button onClick={() => setSemana(semana + 1)} aria-label="Próxima semana">
+            Próxima <ChevronRight size={16} />
+          </button>
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <UserSquare2 size={16} style={{ color: 'var(--mut)' }} />
+          <select
+            value={filtro}
+            onChange={(e) => setFiltro(Number(e.target.value))}
+            aria-label="Filtrar por dentista"
+          >
+            <option value={0}>Todos os dentistas</option>
+            {dentistas.map((d) => (
+              <option key={d.id} value={d.id}>
+                {d.nome}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      <div className="wrap">
+        <table style={{ minWidth: 780 }}>
+          <thead>
+            <tr>
+              <th style={{ width: 80 }}>Horário</th>
+              {dias.map((d, i) => {
+                const isHoje = d === HOJE
+                return (
+                  <th
+                    key={d}
+                    style={{
+                      background: isHoje ? 'var(--ac-light)' : undefined,
+                      color: isHoje ? 'var(--ac)' : undefined,
+                    }}
+                  >
+                    {DIAS[i]} {d.slice(8)}/{d.slice(5, 7)}
+                    {isHoje && (
+                      <span
+                        className="bd ok"
+                        style={{ marginLeft: 6, fontSize: 10, padding: '1px 6px' }}
+                      >
+                        Hoje
+                      </span>
+                    )}
+                  </th>
+                )
+              })}
+            </tr>
+          </thead>
+          <tbody>
+            {HORAS.map((h) => (
+              <tr key={h}>
+                <th style={{ textAlign: 'center', fontWeight: 700, color: 'var(--mut)' }}>
+                  {String(h).padStart(2, '0')}:00
+                </th>
+                {dias.map((d) => {
+                  const ags = atendimentos.filter(
+                    (a) =>
+                      (a.data ?? HOJE) === d &&
+                      Number(a.hora.slice(0, 2)) === h &&
+                      a.status !== 'CA' &&
+                      a.status !== 'FA' &&
+                      (!filtro || a.dentistaId === filtro),
+                  )
+                  return (
+                    <td
+                      key={d}
+                      className="slot"
+                      onClick={() =>
+                        setModal({
+                          data: d,
+                          hora: `${String(h).padStart(2, '0')}:00`,
+                        })
+                      }
+                      title="Clique para agendar neste horário"
+                    >
+                      {ags.map((a) => {
+                        const pac = pacientes.find((p) => p.id === a.pacienteId)?.nome.split(' ')[0]
+                        const den = dentistas.find((x) => x.id === a.dentistaId)?.nome.split(' ')[1]
+                        return (
+                          <div
+                            key={a.id}
+                            className="chip"
+                            style={{
+                              display: 'block',
+                              marginBottom: 4,
+                              background: 'var(--col-hover)',
+                              border: '1px solid var(--bd)',
+                              lineHeight: 1.3,
+                            }}
+                          >
+                            <span style={{ fontWeight: 700, color: 'var(--ac)' }}>{a.hora}</span>{' '}
+                            <b>{pac}</b>
+                            <span className="mut" style={{ display: 'block', fontSize: 10 }}>
+                              Dr(a). {den}
+                            </span>
+                          </div>
+                        )
+                      })}
+                    </td>
+                  )
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <p className="mut" style={{ marginTop: 12 }}>
+        Dica: Clique em qualquer horário vazio na grade para abrir o agendamento pré-preenchido.
+      </p>
+
+      {modal && <NovoAtendimentoModal inicial={modal} onClose={() => setModal(null)} />}
+    </>
+  )
+}
