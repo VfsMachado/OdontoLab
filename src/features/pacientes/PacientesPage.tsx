@@ -1,29 +1,49 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { AlertCircle, Plus, Search, UserCheck, Users } from 'lucide-react'
+import { AlertCircle, Plus, Search, Users } from 'lucide-react'
 import FormModal from '../../components/FormModal'
+import AcessoNegado from '../../components/AcessoNegado'
 import { criarPaciente } from '../../lib/api'
-import { useCan, useStore } from '../../lib/store'
+import { usePode, useStore, useUsuario } from '../../lib/store'
 import { idade } from '../../lib/utils'
+import { pacientesVisiveis } from '../../domain/consultas'
 
 export default function PacientesPage() {
-  const pacientes = useStore((s) => s.pacientes)
-  const can = useCan()
+  const todos = useStore((s) => s.pacientes)
+  const atendimentos = useStore((s) => s.atendimentos)
+  const especialidades = useStore((s) => s.especialidades)
+  const usuario = useUsuario()
+  const pode = usePode()
   const navigate = useNavigate()
   const [q, setQ] = useState('')
   const [modal, setModal] = useState(false)
 
-  const filtrados = pacientes.filter((p) =>
+  if (!pode('paciente.ver')) return <AcessoNegado recurso="os pacientes" />
+
+  const visiveis = pacientesVisiveis(usuario, todos, atendimentos)
+  const filtrados = visiveis.filter((p) =>
     (p.nome + p.cpf + p.telefone).toLowerCase().includes(q.toLowerCase()),
   )
+
+  const siglasDoPaciente = (id: number) => {
+    const ids = new Set(
+      atendimentos
+        .filter((a) => a.pacienteId === id)
+        .map((a) => a.especialidadeId),
+    )
+    return especialidades.filter((e) => ids.has(e.id))
+  }
 
   return (
     <>
       <div className="top">
         <div>
-          <h2>Cadastro de Pacientes</h2>
+          <h2>Pacientes</h2>
           <span className="mut">
-            {pacientes.length} paciente(s) registrado(s) no sistema
+            {visiveis.length} paciente(s) no seu escopo
+            {usuario.perfil === 'ALUNO' || usuario.perfil === 'PROFESSOR'
+              ? ' — apenas pacientes com atendimento na sua especialidade'
+              : ''}
           </span>
         </div>
         <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
@@ -46,7 +66,7 @@ export default function PacientesPage() {
               style={{ paddingLeft: 34 }}
             />
           </div>
-          {can('ed') && (
+          {pode('paciente.criar') && (
             <button className="p" onClick={() => setModal(true)}>
               <Plus size={16} /> Novo paciente
             </button>
@@ -62,7 +82,8 @@ export default function PacientesPage() {
               <th>CPF</th>
               <th>Idade</th>
               <th>Contato</th>
-              <th>Alergias / Restrições</th>
+              <th>Especialidades com atendimento</th>
+              <th>Alergias</th>
             </tr>
           </thead>
           <tbody>
@@ -110,6 +131,15 @@ export default function PacientesPage() {
                   <td>{idade(p.nascimento)} anos</td>
                   <td>{p.telefone}</td>
                   <td>
+                    <div className="chips" style={{ margin: 0 }}>
+                      {siglasDoPaciente(p.id).map((e) => (
+                        <span key={e.id} className="chip" title={e.nome}>
+                          {e.sigla}
+                        </span>
+                      ))}
+                    </div>
+                  </td>
+                  <td>
                     {temAlergia ? (
                       <span className="bd warn">
                         <AlertCircle size={12} /> {p.alergias}
@@ -123,7 +153,7 @@ export default function PacientesPage() {
             })}
             {!filtrados.length && (
               <tr>
-                <td colSpan={5} className="empty">
+                <td colSpan={6} className="empty">
                   <Users size={28} style={{ opacity: 0.3 }} />
                   <span>Nenhum paciente encontrado para "{q}".</span>
                 </td>

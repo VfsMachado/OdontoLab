@@ -889,6 +889,103 @@ textarea {
   }
 }
 
+/* Avisos contextuais (escopo, validação, LGPD) */
+.aviso {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  margin-bottom: 14px;
+  border-radius: 12px;
+  border: 1px dashed var(--bd);
+  background: var(--col);
+  color: var(--ink-secondary);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.aviso svg {
+  flex-shrink: 0;
+  margin-top: 1px;
+  color: var(--mut);
+}
+
+.aviso.info {
+  border-color: rgba(56, 189, 248, 0.35);
+  background: var(--info-bg);
+  color: var(--ink);
+}
+
+.aviso.info svg {
+  color: var(--info);
+}
+
+.aviso.warn {
+  border-color: rgba(251, 191, 36, 0.4);
+  background: var(--warn-bg);
+  color: var(--ink);
+}
+
+.aviso.warn svg {
+  color: var(--warn);
+}
+
+/* Área de upload */
+.dropzone {
+  width: 100%;
+  margin-top: 8px;
+  padding: 22px;
+  border: 2px dashed var(--bd);
+  border-radius: 12px;
+  background: var(--col);
+  color: var(--ink-secondary);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  text-align: center;
+  font-weight: 600;
+}
+
+.dropzone:hover:not(:disabled) {
+  border-color: var(--ac);
+  background: var(--col-hover);
+  color: var(--ink);
+}
+
+.dropzone:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Folha de documento clínico (impressão) */
+.doc-paper {
+  background: var(--card);
+  border: 1px solid var(--bd);
+  border-radius: 12px;
+  padding: 22px;
+  box-shadow: var(--shadow-md);
+}
+
+@media print {
+  .sidebar,
+  .top,
+  .tabs,
+  .aviso,
+  #toast {
+    display: none !important;
+  }
+
+  .main-content {
+    padding: 0;
+  }
+
+  .doc-paper {
+    border: 0;
+    box-shadow: none;
+  }
+}
+
 /* Responsive */
 @media (max-width: 1024px) {
   .kan {

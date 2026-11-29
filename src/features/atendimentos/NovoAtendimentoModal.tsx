@@ -1,7 +1,9 @@
 import FormModal from '../../components/FormModal'
 import { criarAtendimento } from '../../lib/api'
 import { HOJE } from '../../lib/constants'
-import { useStore } from '../../lib/store'
+import { useStore, useUsuario } from '../../lib/store'
+import { dentroDoEscopo } from '../../domain/perfis'
+import { pacientesVisiveis } from '../../domain/consultas'
 
 export default function NovoAtendimentoModal({
   inicial,
@@ -11,8 +13,19 @@ export default function NovoAtendimentoModal({
   onClose: () => void
 }) {
   const pacientes = useStore((s) => s.pacientes)
-  const dentistas = useStore((s) => s.dentistas)
+  const usuarios = useStore((s) => s.usuarios)
+  const especialidades = useStore((s) => s.especialidades)
   const procedimentos = useStore((s) => s.procedimentos)
+  const atendimentos = useStore((s) => s.atendimentos)
+  const usuario = useUsuario()
+
+  const pacientesOk = pacientesVisiveis(usuario, pacientes, atendimentos).filter((p) => p.ativo)
+  const especialidadesOk = especialidades.filter(
+    (e) => e.ativa && dentroDoEscopo(usuario, e.id),
+  )
+  const alunos = usuarios.filter(
+    (u) => u.ativo && (u.perfil === 'ALUNO' || u.perfil === 'PROFESSOR'),
+  )
 
   return (
     <FormModal
@@ -23,12 +36,28 @@ export default function NovoAtendimentoModal({
         {
           name: 'pacienteId',
           label: 'Paciente',
-          opcoes: pacientes.map((p) => ({ value: String(p.id), label: `${p.nome} (CPF: ${p.cpf})` })),
+          required: true,
+          opcoes: pacientesOk.map((p) => ({
+            value: String(p.id),
+            label: `${p.nome}${p.cpf !== '—' ? ` (CPF: ${p.cpf})` : ''}`,
+          })),
         },
         {
-          name: 'dentistaId',
-          label: 'Profissional / Dentista',
-          opcoes: dentistas.map((d) => ({ value: String(d.id), label: `${d.nome} (${d.cro})` })),
+          name: 'especialidadeId',
+          label: 'Especialidade',
+          required: true,
+          opcoes: especialidadesOk.map((e) => ({ value: String(e.id), label: `${e.nome} (${e.sigla})` })),
+          defaultValue: String(especialidadesOk[0]?.id ?? ''),
+          ajuda: 'Toda a agenda, prontuário e anexos são filtrados por esta especialidade.',
+        },
+        {
+          name: 'alunoId',
+          label: 'Aluno / Professor responsável',
+          opcoes: [
+            { value: '', label: '— Definir quando puxar da fila (recepção) —' },
+            ...alunos.map((u) => ({ value: String(u.id), label: `${u.nome} · ${u.perfil}` })),
+          ],
+          ajuda: 'Deixe em branco para a recepção apenas agendar; o aluno se vincula ao puxar da fila.',
         },
         {
           name: 'data',
@@ -45,21 +74,27 @@ export default function NovoAtendimentoModal({
           defaultValue: inicial?.hora ?? '14:00',
         },
         {
-          name: 'procedimento',
-          label: 'Procedimento Inicial',
-          opcoes: procedimentos.map((p) => ({
-            value: p.nome,
-            label: `${p.nome} (${p.duracaoMin} min - R$ ${p.valor.toFixed(2)})`,
-          })),
+          name: 'procedimentoId',
+          label: 'Procedimento inicial (opcional)',
+          opcoes: [
+            { value: '', label: '— Definir durante o atendimento —' },
+            ...procedimentos
+              .filter((p) => p.ativo)
+              .map((p) => {
+                const esp = especialidades.find((e) => e.id === p.especialidadeId)?.sigla ?? '—'
+                return { value: String(p.id), label: `${p.nome} · ${esp} · ${p.duracaoMin} min` }
+              }),
+          ],
         },
       ]}
       onSubmit={(v) =>
         criarAtendimento({
           pacienteId: Number(v.pacienteId),
-          dentistaId: Number(v.dentistaId),
+          especialidadeId: Number(v.especialidadeId),
+          alunoId: v.alunoId ? Number(v.alunoId) : undefined,
           data: v.data,
           hora: v.hora,
-          procedimento: v.procedimento,
+          procedimentoId: v.procedimentoId ? Number(v.procedimentoId) : undefined,
         })
       }
     />

@@ -1,0 +1,114 @@
+// ============================================================================
+// Máquina de estados do atendimento + guardas de transição
+// ----------------------------------------------------------------------------
+// AG ──check-in──► FI ──aluno puxa──► EM ──conclui──► CO
+//  └──────────── cancelar / faltou (CA / FA) ─────────┘
+// ============================================================================
+
+import { dentroDoEscopo, pode } from './perfis'
+import type { Acao } from './perfis'
+import { POLITICAS } from './politicas'
+import type { Atendimento, StatusAtendimento, Usuario } from './types'
+
+export const STATUS_LABEL: Record<StatusAtendimento, string> = {
+  AG: 'Agendado',
+  FI: 'Fila de espera',
+  EM: 'Em atendimento',
+  CO: 'Concluído',
+  CA: 'Cancelado',
+  FA: 'Faltou',
+}
+
+export const COLUNAS: StatusAtendimento[] = ['AG', 'FI', 'EM', 'CO']
+
+export const TRANSICOES: Record<StatusAtendimento, StatusAtendimento[]> = {
+  AG: ['FI', 'CA', 'FA'],
+  FI: ['EM', 'CA', 'FA'],
+  EM: ['CO', 'FI'],
+  CO: [],
+  CA: [],
+  FA: [],
+}
+
+export interface ContextoTransicao {
+  ator: Usuario
+  /** Existe evolução registrada no atendimento? */
+  temEvolucao: boolean
+  /** Existe procedimento registrado? */
+  temProcedimento: boolean
+  /** O ator já está com outro paciente em atendimento? */
+  atorOcupado: boolean
+}
+
+export type ResultadoTransicao =
+  | { ok: true; pendenteValidacao: boolean }
+  | { ok: false; motivo: string }
+
+const ACAO_POR_DESTINO: Partial<Record<StatusAtendimento, Acao>> = {
+  FI: 'agenda.checkin',
+  EM: 'atendimento.puxar',
+  CO: 'atendimento.concluir',
+  CA: 'atendimento.cancelar',
+  FA: 'atendimento.cancelar',
+}
+
+/** Valida a transição sem executar nada — a UI usa para habilitar botões. */
+export function validarTransicao(
+  atendimento: Atendimento,
+  para: StatusAtendimento,
+  ctx: ContextoTransicao,
+): ResultadoTransicao {
+  const de = atendimento.status
+  if (de === para) return { ok: true, pendenteValidacao: false }
+
+  if (!TRANSICOES[de].includes(para)) {
+    return { ok: false, motivo: `Transição não permitida: ${STATUS_LABEL[de]} → ${STATUS_LABEL[para]}.` }
+  }
+
+  const acaoNecessaria = ACAO_POR_DESTINO[para]
+  if (acaoNecessaria && !pode(ctx.ator, acaoNecessaria)) {
+    return { ok: false, motivo: `Seu perfil (${ctx.ator.perfil}) não pode executar esta ação.` }
+  }
+
+  // Aluno/professor só operam a própria especialidade.
+  if (!dentroDoEscopo(ctx.ator, atendimento.especialidadeId)) {
+    return { ok: false, motivo: 'Atendimento de outra especialidade — fora do seu escopo.' }
+  }
+
+  if (para === 'EM' && ctx.atorOcupado) {
+    return { ok: false, motivo: 'Você já está com um paciente em atendimento. Conclua-o antes.' }
+  }
+
+  if (para === 'CO') {
+    if (POLITICAS.exigirProcedimentoParaConcluir && !ctx.temProcedimento) {
+      return { ok: false, motivo: 'Registre ao menos um procedimento antes de concluir.' }
+    }
+    if (POLITICAS.exigirEvolucaoParaConcluir && !ctx.temEvolucao) {
+      return { ok: false, motivo: 'Registre a evolução clínica antes de concluir o atendimento.' }
+    }
+  }
+
+  const pendenteValidacao =
+    para === 'CO' && ctx.ator.perfil === 'ALUNO' && POLITICAS.validacaoSupervisor === 'obrigatoria'
+
+  return { ok: true, pendenteValidacao }
+}
+
+/** Concluído, mas ainda aguardando o "de acordo" do professor. */
+export function aguardaValidacao(a: Atendimento): boolean {
+  return a.status === 'CO' && POLITICAS.validacaoSupervisor === 'obrigatoria' && !a.validadoPorId
+}
+
+/** Próxima ação natural do fluxo, com o rótulo exibido no cartão. */
+export function proximaAcao(a: Atendimento): { para: StatusAtendimento; rotulo: string } | null {
+  switch (a.status) {
+    case 'AG':
+      return { para: 'FI', rotulo: 'Check-in' }
+    case 'FI':
+      return { para: 'EM', rotulo: 'Chamar' }
+    case 'EM':
+      return { para: 'CO', rotulo: 'Concluir' }
+    default:
+      return null
+  }
+}

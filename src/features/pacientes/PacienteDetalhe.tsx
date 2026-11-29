@@ -4,67 +4,53 @@ import {
   AlertTriangle,
   ArrowLeft,
   Calendar,
-  CheckCircle2,
   CircleDollarSign,
   ClipboardList,
-  FileCheck2,
   FileText,
   HeartPulse,
+  Image as ImageIcon,
   Pill,
   Printer,
-  ShieldAlert,
+  ShieldCheck,
   User,
 } from 'lucide-react'
-import { STATUS_LABEL } from '../../lib/constants'
-import { useCan, useStore } from '../../lib/store'
+import type { Atendimento } from '../../domain/types'
+import type { Acao } from '../../domain/perfis'
+import { STATUS_LABEL, aguardaValidacao } from '../../domain/atendimento'
+import { pacientesVisiveis, temHistoricoForaDoEscopo } from '../../domain/consultas'
+import { dentroDoEscopo } from '../../domain/perfis'
+import { validarAtendimento } from '../../lib/api'
+import { usePode, useStore, useUsuario } from '../../lib/store'
 import { fmtData, idade } from '../../lib/utils'
+import AcessoNegado from '../../components/AcessoNegado'
 import FinanceiroTab from '../financeiro/FinanceiroTab'
 import OrcamentosTab from '../financeiro/OrcamentosTab'
+import AnexosTab from '../anexos/AnexosTab'
+import DocumentosTab from '../documentos/DocumentosTab'
 import EvolucaoTab from '../odontograma/EvolucaoTab'
 import OdontogramaTab from '../odontograma/OdontogramaTab'
 
 const ABAS = [
   { k: 'dados', n: 'Prontuário & Anamnese', icon: User },
-  { k: 'odonto', n: 'Odontograma', icon: ClipboardList, need: 'clin' },
-  { k: 'evo', n: 'Evolução Clínica', icon: FileText, need: 'clin' },
-  { k: 'presc', n: 'Prescrição & Receitas', icon: Pill, need: 'clin' },
-  { k: 'fin', n: 'Financeiro & Parcelas', icon: CircleDollarSign, need: 'fin' },
-  { k: 'orc', n: 'Orçamentos', icon: Calendar, need: 'fin' },
-]
-
-const RECEITAS_PADRAO = [
-  {
-    nome: 'Pós-operatório Cirúrgico Básico',
-    medicamentos: [
-      'Amoxicilina 500mg — Tomar 1 comprimido de 8 em 8 horas por 7 dias.',
-      'Ibuprofeno 600mg — Tomar 1 comprimido de 8 em 8 horas se houver dor ou edema.',
-      'Dipirona Sódica 500mg — Tomar 1 comprimido até de 6 em 6 horas em caso de dor intensa.',
-      'Cloridrato de Clorexidina 0,12% — Bochechar 15ml após escovação por 1 minuto, 2x ao dia por 5 dias.',
-    ],
-  },
-  {
-    nome: 'Alívio de Dor Aguda (Pulpite / Odontalgia)',
-    medicamentos: [
-      'Cetoprofeno 100mg — Tomar 1 comprimido de 12 em 12 horas por 3 dias.',
-      'Paracetamol 750mg — Tomar 1 comprimido de 6 em 6 horas se persistir dor.',
-    ],
-  },
-  {
-    nome: 'Profilaxia Antibiótica (Risco de Endocardite)',
-    medicamentos: [
-      'Amoxicilina 500mg — Tomar 4 comprimidos (2g no total) 1 hora antes do procedimento invasivo.',
-    ],
-  },
-]
+  { k: 'odonto', n: 'Odontograma', icon: ClipboardList, need: 'clinica.ver' },
+  { k: 'evo', n: 'Evolução Clínica', icon: FileText, need: 'clinica.ver' },
+  { k: 'docs', n: 'Documentos', icon: Pill, need: 'documento.ver' },
+  { k: 'anexos', n: 'Anexos', icon: ImageIcon, need: 'anexo.ver' },
+  { k: 'fin', n: 'Financeiro & Parcelas', icon: CircleDollarSign, need: 'financeiro.ver' },
+  { k: 'orc', n: 'Orçamentos', icon: Calendar, need: 'financeiro.ver' },
+] as const
 
 export default function PacienteDetalhe() {
   const { id } = useParams()
-  const paciente = useStore((s) => s.pacientes).find((p) => p.id === Number(id))
+  const todos = useStore((s) => s.pacientes)
   const atendimentos = useStore((s) => s.atendimentos)
-  const dentistas = useStore((s) => s.dentistas)
-  const can = useCan()
-  const [aba, setAba] = useState('dados')
-  const [receitaEmitida, setReceitaEmitida] = useState<string | null>(null)
+  const usuarios = useStore((s) => s.usuarios)
+  const especialidades = useStore((s) => s.especialidades)
+  const usuario = useUsuario()
+  const pode = usePode()
+  const [aba, setAba] = useState<string>('dados')
+
+  const paciente = todos.find((p) => p.id === Number(id))
 
   if (!paciente) {
     return (
@@ -79,10 +65,28 @@ export default function PacienteDetalhe() {
     )
   }
 
-  const visiveis = ABAS.filter((a) => !a.need || can(a.need))
-  const atual = visiveis.some((a) => a.k === aba) ? aba : 'dados'
+  const noEscopo = pacientesVisiveis(usuario, [paciente], atendimentos).length > 0
+  if (!noEscopo) return <AcessoNegado recurso="este paciente (fora da sua especialidade)" />
+
+  const visiveis = atendimentos
+    .filter((a) => a.pacienteId === paciente.id && dentroDoEscopo(usuario, a.especialidadeId))
+    .sort((a, b) => `${b.data}${b.hora}`.localeCompare(`${a.data}${a.hora}`))
+
+  const emCurso = visiveis.find(
+    (a) => a.status === 'EM' && (a.alunoId === usuario.id || a.supervisorId === usuario.id),
+  )
+  const pendentes = visiveis.filter(aguardaValidacao)
+  const foraDoEscopo = temHistoricoForaDoEscopo(usuario, paciente.id, atendimentos)
+
+  const visiveisAbas = ABAS.filter((a) => !('need' in a) || pode(a.need as Acao))
+  const atual = visiveisAbas.some((a) => a.k === aba) ? aba : 'dados'
   const p = paciente
   const an = p.anamnese
+
+  const nomeDe = (uid?: number) => usuarios.find((u) => u.id === uid)?.nome ?? '—'
+  const siglas = especialidades.filter((e) =>
+    visiveis.some((a) => a.especialidadeId === e.id),
+  )
 
   return (
     <>
@@ -96,6 +100,11 @@ export default function PacienteDetalhe() {
           <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
             <h2>{p.nome}</h2>
             <span className="bd ok">{idade(p.nascimento)} anos</span>
+            {siglas.map((e) => (
+              <span key={e.id} className="chip" title={e.nome}>
+                {e.sigla}
+              </span>
+            ))}
             {p.alergias && p.alergias !== 'Nenhuma' && (
               <span className="bd bad">
                 <AlertTriangle size={12} /> ALERGIA: {p.alergias}
@@ -114,15 +123,52 @@ export default function PacienteDetalhe() {
         </button>
       </div>
 
+      {emCurso && (
+        <div className="aviso info">
+          <ClipboardList size={16} />
+          <span>
+            <b>Atendimento em curso</b> — {nomeDe(emCurso.alunoId)} ·{' '}
+            {especialidades.find((e) => e.id === emCurso.especialidadeId)?.nome}. Registros clínicos
+            ficam vinculados a este atendimento.
+          </span>
+        </div>
+      )}
+
+      {pendentes.length > 0 && (
+        <div className="aviso warn">
+          <ShieldCheck size={16} />
+          <span>
+            <b>{pendentes.length} atendimento(s) aguardando validação do professor.</b>{' '}
+            {pode('clinica.validar') &&
+              pendentes.map((a) => (
+                <button
+                  key={a.id}
+                  className="sm"
+                  style={{ marginLeft: 8 }}
+                  onClick={() => validarAtendimento(a.id)}
+                >
+                  Validar {fmtData(a.data)}
+                </button>
+              ))}
+          </span>
+        </div>
+      )}
+
+      {foraDoEscopo && (
+        <div className="aviso">
+          <AlertTriangle size={16} />
+          <span>
+            Este paciente possui atendimento em outra especialidade. O conteúdo clínico dessas
+            especialidades não é exibido para o seu perfil.
+          </span>
+        </div>
+      )}
+
       <div className="tabs" style={{ marginBottom: 18 }}>
-        {visiveis.map((a) => {
+        {visiveisAbas.map((a) => {
           const Icon = a.icon
           return (
-            <button
-              key={a.k}
-              className={atual === a.k ? 'on' : ''}
-              onClick={() => setAba(a.k)}
-            >
+            <button key={a.k} className={atual === a.k ? 'on' : ''} onClick={() => setAba(a.k)}>
               <Icon size={14} /> {a.n}
             </button>
           )
@@ -132,7 +178,6 @@ export default function PacienteDetalhe() {
       {atual === 'dados' && (
         <div className="two">
           <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-            {/* Box Anamnese Clínica */}
             <div className="box" style={{ borderLeft: '4px solid var(--ac)' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
                 <HeartPulse size={18} style={{ color: 'var(--ac)' }} />
@@ -160,12 +205,13 @@ export default function PacienteDetalhe() {
               </p>
             </div>
 
-            {/* Informações Gerais */}
             <div className="box">
               <h3>Dados Cadastrais</h3>
               <dl className="kv">
                 <dt>Nome completo</dt>
-                <dd><b>{p.nome}</b></dd>
+                <dd>
+                  <b>{p.nome}</b>
+                </dd>
                 <dt>CPF</dt>
                 <dd>{p.cpf}</dd>
                 <dt>RG</dt>
@@ -185,7 +231,9 @@ export default function PacienteDetalhe() {
                 {p.responsavel && (
                   <>
                     <dt>Responsável Legal</dt>
-                    <dd><b style={{ color: 'var(--ac)' }}>{p.responsavel}</b></dd>
+                    <dd>
+                      <b style={{ color: 'var(--ac)' }}>{p.responsavel}</b>
+                    </dd>
                   </>
                 )}
                 <dt>Alergias</dt>
@@ -201,141 +249,52 @@ export default function PacienteDetalhe() {
           </div>
 
           <div className="box">
-            <h3>Histórico de Consultas</h3>
+            <h3>Histórico de Atendimentos (seu escopo)</h3>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              {atendimentos
-                .filter((a) => a.pacienteId === p.id)
-                .map((a) => (
-                  <div
-                    key={a.id}
-                    style={{
-                      padding: 12,
-                      background: 'var(--col)',
-                      borderRadius: 10,
-                      border: '1px solid var(--bd)',
-                    }}
-                  >
-                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                      <b>
-                        {a.data ? `${fmtData(a.data)} às ` : ''}
-                        {a.hora}
-                      </b>
-                      <span className="bd">{STATUS_LABEL[a.status]}</span>
-                    </div>
-                    <div className="chips" style={{ margin: '6px 0 4px' }}>
-                      {a.procedimentos.map((pr) => (
-                        <span key={pr} className="chip">
-                          {pr}
-                        </span>
-                      ))}
-                    </div>
-                    <span className="mut" style={{ fontSize: 11 }}>
-                      Profissional: {dentistas.find((d) => d.id === a.dentistaId)?.nome}
-                    </span>
+              {visiveis.map((a: Atendimento) => (
+                <div
+                  key={a.id}
+                  style={{
+                    padding: 12,
+                    background: 'var(--col)',
+                    borderRadius: 10,
+                    border: '1px solid var(--bd)',
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                    <b>
+                      {fmtData(a.data)} às {a.hora}
+                    </b>
+                    <span className="bd">{STATUS_LABEL[a.status]}</span>
                   </div>
-                ))}
-              {!atendimentos.some((a) => a.pacienteId === p.id) && (
-                <p className="mut">Nenhum atendimento realizado até o momento.</p>
+                  <div className="chips" style={{ margin: '6px 0 4px' }}>
+                    <span className="chip" style={{ fontWeight: 700 }}>
+                      {especialidades.find((e) => e.id === a.especialidadeId)?.sigla}
+                    </span>
+                    {a.procedimentos.map((pr) => (
+                      <span key={pr} className="chip">
+                        {pr}
+                      </span>
+                    ))}
+                  </div>
+                  <span className="mut" style={{ fontSize: 11 }}>
+                    Aluno: {nomeDe(a.alunoId)} · Supervisor: {nomeDe(a.supervisorId)}
+                    {aguardaValidacao(a) && ' · aguardando validação'}
+                  </span>
+                </div>
+              ))}
+              {!visiveis.length && (
+                <p className="mut">Nenhum atendimento no seu escopo até o momento.</p>
               )}
             </div>
           </div>
         </div>
       )}
 
-      {atual === 'odonto' && <OdontogramaTab paciente={p} />}
-      {atual === 'evo' && <EvolucaoTab paciente={p} />}
-
-      {atual === 'presc' && (
-        <div className="two">
-          <div className="box">
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
-              <Pill size={18} style={{ color: 'var(--ac)' }} />
-              <h3 style={{ margin: 0 }}>Modelos de Receituário Odontológico</h3>
-            </div>
-            <p className="mut" style={{ marginBottom: 14 }}>
-              Selecione um protocolo farmacológico para emitir e anexar ao prontuário do paciente:
-            </p>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              {RECEITAS_PADRAO.map((rec) => (
-                <div
-                  key={rec.nome}
-                  style={{
-                    padding: 12,
-                    background: 'var(--col)',
-                    border: '1px solid var(--bd)',
-                    borderRadius: 10,
-                  }}
-                >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <b>{rec.nome}</b>
-                    <button
-                      className="sm p"
-                      onClick={() => setReceitaEmitida(rec.nome)}
-                    >
-                      <FileCheck2 size={13} /> Emitir Receita
-                    </button>
-                  </div>
-                  <ul style={{ margin: '8px 0 0', paddingLeft: 18, fontSize: 12.5, color: 'var(--mut)' }}>
-                    {rec.medicamentos.map((m, idx) => (
-                      <li key={idx}>{m}</li>
-                    ))}
-                  </ul>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          <div className="box">
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
-              <FileText size={18} style={{ color: 'var(--mut)' }} />
-              <h3 style={{ margin: 0 }}>Receituário em Visualização</h3>
-            </div>
-            {receitaEmitida ? (
-              <div
-                style={{
-                  background: 'var(--col)',
-                  border: '1px solid var(--bd)',
-                  borderRadius: 12,
-                  padding: 16,
-                }}
-              >
-                <div style={{ textAlign: 'center', borderBottom: '1px solid var(--bd)', paddingBottom: 10, marginBottom: 12 }}>
-                  <b style={{ fontSize: 16, color: 'var(--ac)' }}>ODONTOLAB CLÍNICA DENTÁRIA</b>
-                  <p className="mut" style={{ margin: '2px 0 0', fontSize: 11 }}>
-                    Receituário de Uso Odontológico
-                  </p>
-                </div>
-                <p style={{ fontSize: 13 }}>
-                  <b>Paciente:</b> {p.nome} — CPF: {p.cpf}
-                </p>
-                <p style={{ fontSize: 13, color: 'var(--ac)', fontWeight: 700 }}>
-                  Protocolo: {receitaEmitida}
-                </p>
-                <div style={{ margin: '14px 0', fontSize: 13, lineHeight: 1.6 }}>
-                  {RECEITAS_PADRAO.find((r) => r.nome === receitaEmitida)?.medicamentos.map((m, i) => (
-                    <div key={i} style={{ marginBottom: 6 }}>
-                      <b>{i + 1}.</b> {m}
-                    </div>
-                  ))}
-                </div>
-                <div style={{ marginTop: 20, textAlign: 'center', borderTop: '1px dashed var(--bd)', paddingTop: 14 }}>
-                  <span className="mut" style={{ fontSize: 11 }}>
-                    Assinatura e carimbo do profissional / CRO
-                  </span>
-                </div>
-                <div style={{ marginTop: 14, display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-                  <button className="sm p" onClick={() => window.print()}>
-                    <Printer size={13} /> Imprimir Receita
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <p className="mut">Selecione um dos modelos ao lado para visualizar a receita formatada para impressão.</p>
-            )}
-          </div>
-        </div>
-      )}
-
+      {atual === 'odonto' && <OdontogramaTab paciente={p} atendimento={emCurso} />}
+      {atual === 'evo' && <EvolucaoTab paciente={p} atendimento={emCurso} />}
+      {atual === 'docs' && <DocumentosTab paciente={p} atendimento={emCurso} />}
+      {atual === 'anexos' && <AnexosTab paciente={p} atendimento={emCurso} />}
       {atual === 'fin' && <FinanceiroTab paciente={p} />}
       {atual === 'orc' && <OrcamentosTab paciente={p} />}
     </>

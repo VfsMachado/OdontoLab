@@ -1,12 +1,13 @@
 import { AlertTriangle, CheckCircle2, Clock, DollarSign } from 'lucide-react'
 import { pagarParcela } from '../../lib/api'
 import { HOJE } from '../../lib/constants'
-import { useStore } from '../../lib/store'
-import type { Paciente } from '../../lib/types'
+import { usePode, useStore } from '../../lib/store'
+import type { Paciente } from '../../domain/types'
 import { brl, fmtData, statusParcela } from '../../lib/utils'
 
 export default function FinanceiroTab({ paciente }: { paciente: Paciente }) {
   const todas = useStore((s) => s.parcelas)
+  const pode = usePode()
   const parcelas = todas.filter((p) => p.pacienteId === paciente.id)
   const abertas = parcelas.filter((p) => !p.pago)
   const atrasadas = abertas.filter((p) => p.vencimento < HOJE)
@@ -38,10 +39,7 @@ export default function FinanceiroTab({ paciente }: { paciente: Paciente }) {
           </div>
           <div className="stat-info">
             <span className="stat-label">Em Atraso</span>
-            <span
-              className="stat-val"
-              style={{ color: atrasadas.length ? 'var(--bad)' : 'inherit' }}
-            >
+            <span className="stat-val" style={{ color: atrasadas.length ? 'var(--bad)' : 'inherit' }}>
               {brl(soma(atrasadas))}
             </span>
           </div>
@@ -87,11 +85,12 @@ export default function FinanceiroTab({ paciente }: { paciente: Paciente }) {
                     <span className={`bd ${tom}`}>{rotulo}</span>
                   </td>
                   <td>
-                    {!p.pago && (
+                    {!p.pago && pode('financeiro.operar') && (
                       <button className="sm p" onClick={() => pagarParcela(p.id)}>
                         <CheckCircle2 size={13} /> Baixar pagamento
                       </button>
                     )}
+                    {p.pago && <span className="mut" style={{ fontSize: 11 }}>Baixado</span>}
                   </td>
                 </tr>
               )

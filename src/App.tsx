@@ -2,38 +2,48 @@ import { NavLink, Navigate, Route, Routes } from 'react-router-dom'
 import {
   CalendarCheck2,
   CalendarDays,
-  Users,
-  UserSquare2,
   FileSpreadsheet,
-  Shield,
-  Sparkles,
+  History,
   Moon,
+  ShieldCheck,
+  Sparkles,
+  Stethoscope,
   Sun,
-  Activity,
+  Users,
 } from 'lucide-react'
-import { setRole } from './lib/api'
-import { ROLE_LABEL } from './lib/constants'
-import { toggleTheme, useStore } from './lib/store'
-import type { Role } from './lib/types'
+import { PERFIL_LABEL, pode } from './domain/perfis'
+import type { Acao } from './domain/perfis'
+import { nomesDasEspecialidades } from './domain/perfis'
+import { trocarUsuario } from './lib/api'
+import { toggleTheme, useStore, useUsuario } from './lib/store'
 import AgendaPage from './features/agenda/AgendaPage'
 import AtendimentosPage from './features/atendimentos/AtendimentosPage'
-import DentistasPage from './features/dentistas/DentistasPage'
+import AuditoriaPage from './features/auditoria/AuditoriaPage'
+import EspecialidadesPage from './features/especialidades/EspecialidadesPage'
 import PacienteDetalhe from './features/pacientes/PacienteDetalhe'
 import PacientesPage from './features/pacientes/PacientesPage'
 import ProcedimentosPage from './features/procedimentos/ProcedimentosPage'
+import UsuariosPage from './features/usuarios/UsuariosPage'
 
-const NAV = [
-  { to: '/atendimentos', label: 'Atendimentos', icon: CalendarCheck2 },
-  { to: '/agenda', label: 'Agenda Semanal', icon: CalendarDays },
-  { to: '/pacientes', label: 'Pacientes', icon: Users },
-  { to: '/dentistas', label: 'Dentistas', icon: UserSquare2 },
-  { to: '/procedimentos', label: 'Procedimentos', icon: FileSpreadsheet },
+const NAV: { to: string; label: string; icon: typeof Users; acao: Acao }[] = [
+  { to: '/atendimentos', label: 'Atendimentos', icon: CalendarCheck2, acao: 'agenda.ver' },
+  { to: '/agenda', label: 'Agenda Semanal', icon: CalendarDays, acao: 'agenda.ver' },
+  { to: '/pacientes', label: 'Pacientes', icon: Users, acao: 'paciente.ver' },
+  { to: '/usuarios', label: 'Equipe & Acessos', icon: ShieldCheck, acao: 'usuario.gerenciar' },
+  { to: '/especialidades', label: 'Especialidades', icon: Stethoscope, acao: 'especialidade.gerenciar' },
+  { to: '/procedimentos', label: 'Procedimentos', icon: FileSpreadsheet, acao: 'procedimento.ver' },
+  { to: '/auditoria', label: 'Auditoria', icon: History, acao: 'auditoria.ver' },
 ]
 
 export default function App() {
-  const role = useStore((s) => s.role)
+  const usuario = useUsuario()
+  const usuarios = useStore((s) => s.usuarios)
+  const especialidades = useStore((s) => s.especialidades)
   const toast = useStore((s) => s.toast)
   const theme = useStore((s) => s.theme)
+
+  const navegacao = NAV.filter((n) => pode(usuario, n.acao))
+  const ativos = usuarios.filter((u) => u.ativo)
 
   return (
     <>
@@ -47,12 +57,12 @@ export default function App() {
           </div>
           <div>
             <h1 className="brand-title">OdontoLab</h1>
-            <span className="brand-subtitle">Gestão Clínica Odontológica</span>
+            <span className="brand-subtitle">Clínica-Escola de Odontologia</span>
           </div>
         </div>
 
         <nav className="nav-menu">
-          {NAV.map(({ to, label, icon: Icon }) => (
+          {navegacao.map(({ to, label, icon: Icon }) => (
             <NavLink
               key={to}
               to={to}
@@ -90,27 +100,39 @@ export default function App() {
         <div className="user-profile-box">
           <div className="user-profile-header">
             <div className="user-avatar">
-              <Shield size={16} />
+              <ShieldCheck size={16} />
             </div>
             <div className="user-info">
-              <span className="user-name">Perfil Ativo</span>
-              <span className="user-badge">{ROLE_LABEL[role]}</span>
+              <span className="user-name">{usuario.nome}</span>
+              <span className="user-badge">{PERFIL_LABEL[usuario.perfil]}</span>
             </div>
           </div>
+
+          <div className="mut" style={{ fontSize: 11, margin: '6px 0 8px' }}>
+            {usuario.perfil === 'ALUNO' || usuario.perfil === 'PROFESSOR'
+              ? `Escopo: ${nomesDasEspecialidades(usuario, especialidades)}`
+              : 'Acesso a todas as especialidades'}
+            {usuario.perfil === 'ALUNO' && usuario.supervisorId
+              ? ` · Supervisor: ${usuarios.find((u) => u.id === usuario.supervisorId)?.nome.split(' ').slice(-1)[0] ?? '—'}`
+              : ''}
+          </div>
+
           <div className="role-selector-wrap">
             <select
-              value={role}
-              onChange={(e) => setRole(e.target.value as Role)}
-              aria-label="Perfil de acesso"
-              className="role-select"
+              value={usuario.id}
+              onChange={(e) => trocarUsuario(Number(e.target.value))}
+              aria-label="Trocar usuário da demonstração"
             >
-              {(Object.keys(ROLE_LABEL) as Role[]).map((r) => (
-                <option key={r} value={r}>
-                  Alternar: {ROLE_LABEL[r]}
+              {ativos.map((u) => (
+                <option key={u.id} value={u.id}>
+                  {u.nome} · {PERFIL_LABEL[u.perfil]}
                 </option>
               ))}
             </select>
           </div>
+          <span className="mut" style={{ fontSize: 10, display: 'block', marginTop: 6 }}>
+            Seletor de sessão (demo) — no backend vira login autenticado.
+          </span>
         </div>
       </aside>
 
@@ -121,8 +143,10 @@ export default function App() {
           <Route path="/agenda" element={<AgendaPage />} />
           <Route path="/pacientes" element={<PacientesPage />} />
           <Route path="/pacientes/:id" element={<PacienteDetalhe />} />
-          <Route path="/dentistas" element={<DentistasPage />} />
+          <Route path="/usuarios" element={<UsuariosPage />} />
+          <Route path="/especialidades" element={<EspecialidadesPage />} />
           <Route path="/procedimentos" element={<ProcedimentosPage />} />
+          <Route path="/auditoria" element={<AuditoriaPage />} />
           <Route path="*" element={<Navigate to="/atendimentos" replace />} />
         </Routes>
       </main>

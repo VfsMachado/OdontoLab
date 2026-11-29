@@ -2,8 +2,8 @@ import { useState } from 'react'
 import { Check, FileText, Plus, X } from 'lucide-react'
 import FormModal from '../../components/FormModal'
 import { criarOrcamento, decidirOrcamento } from '../../lib/api'
-import { useCan, useStore } from '../../lib/store'
-import type { Paciente } from '../../lib/types'
+import { usePode, useStore } from '../../lib/store'
+import type { Paciente } from '../../domain/types'
 import { brl } from '../../lib/utils'
 
 const TOM = { Aprovado: 'ok', Recusado: 'bad', Pendente: 'warn' } as const
@@ -11,10 +11,14 @@ const TOM = { Aprovado: 'ok', Recusado: 'bad', Pendente: 'warn' } as const
 export default function OrcamentosTab({ paciente }: { paciente: Paciente }) {
   const orcamentos = useStore((s) => s.orcamentos)
   const procedimentos = useStore((s) => s.procedimentos)
-  const can = useCan()
+  const especialidades = useStore((s) => s.especialidades)
+  const pode = usePode()
   const [modal, setModal] = useState(false)
   const lista = orcamentos.filter((o) => o.pacienteId === paciente.id)
-  const editar = can('ed')
+  const opera = pode('financeiro.operar')
+
+  const nomeEsp = (id?: number) =>
+    id ? especialidades.find((e) => e.id === id)?.sigla ?? '—' : '—'
 
   return (
     <>
@@ -23,7 +27,7 @@ export default function OrcamentosTab({ paciente }: { paciente: Paciente }) {
           <h3>Propostas e Orçamentos</h3>
           <span className="mut">Orçamentos aprovados geram parcelas financeiras automáticas</span>
         </div>
-        {editar && (
+        {opera && (
           <button className="p" onClick={() => setModal(true)}>
             <Plus size={16} /> Novo orçamento
           </button>
@@ -36,6 +40,7 @@ export default function OrcamentosTab({ paciente }: { paciente: Paciente }) {
             <tr>
               <th>Orçamento</th>
               <th>Itens / Procedimentos</th>
+              <th>Especialidade</th>
               <th>Valor Total</th>
               <th>Status</th>
               <th>Decisão</th>
@@ -49,24 +54,21 @@ export default function OrcamentosTab({ paciente }: { paciente: Paciente }) {
                 </td>
                 <td>{o.itens.join(', ')}</td>
                 <td>
+                  <span className="bd">{nomeEsp(o.especialidadeId)}</span>
+                </td>
+                <td>
                   <b>{brl(o.valor)}</b>
                 </td>
                 <td>
                   <span className={`bd ${TOM[o.status]}`}>{o.status}</span>
                 </td>
                 <td>
-                  {o.status === 'Pendente' && editar ? (
+                  {o.status === 'Pendente' && opera ? (
                     <div className="acts" style={{ marginTop: 0 }}>
-                      <button
-                        className="sm p"
-                        onClick={() => decidirOrcamento(o.id, 'Aprovado')}
-                      >
+                      <button className="sm p" onClick={() => decidirOrcamento(o.id, 'Aprovado')}>
                         <Check size={13} /> Aprovar
                       </button>
-                      <button
-                        className="sm dg"
-                        onClick={() => decidirOrcamento(o.id, 'Recusado')}
-                      >
+                      <button className="sm dg" onClick={() => decidirOrcamento(o.id, 'Recusado')}>
                         <X size={13} /> Recusar
                       </button>
                     </div>
@@ -80,7 +82,7 @@ export default function OrcamentosTab({ paciente }: { paciente: Paciente }) {
             ))}
             {!lista.length && (
               <tr>
-                <td colSpan={5} className="empty">
+                <td colSpan={6} className="empty">
                   <FileText size={24} style={{ opacity: 0.3 }} />
                   <span>Nenhum orçamento cadastrado. Crie o primeiro para este paciente.</span>
                 </td>
@@ -92,14 +94,19 @@ export default function OrcamentosTab({ paciente }: { paciente: Paciente }) {
 
       {modal && (
         <FormModal
-          titulo="Novo Orçamento Odontológico"
-          submitLabel="Criar Orçamento"
+          titulo="Novo orçamento odontológico"
+          submitLabel="Criar orçamento"
           onClose={() => setModal(false)}
           campos={[
             {
-              name: 'procedimento',
+              name: 'procedimentoId',
               label: 'Procedimento / Serviço',
-              opcoes: procedimentos.map((p) => p.nome),
+              opcoes: procedimentos
+                .filter((p) => p.ativo)
+                .map((p) => ({
+                  value: String(p.id),
+                  label: `${p.nome} · ${nomeEsp(p.especialidadeId)} · ${brl(p.valor)}`,
+                })),
             },
             {
               name: 'quantidade',
@@ -109,13 +116,9 @@ export default function OrcamentosTab({ paciente }: { paciente: Paciente }) {
               defaultValue: '1',
             },
           ]}
-          onSubmit={(v) => {
-            criarOrcamento(
-              paciente.id,
-              v.procedimento,
-              Math.max(1, Number(v.quantidade) || 1),
-            )
-          }}
+          onSubmit={(v) =>
+            criarOrcamento(paciente.id, Number(v.procedimentoId), Math.max(1, Number(v.quantidade) || 1))
+          }
         />
       )}
     </>

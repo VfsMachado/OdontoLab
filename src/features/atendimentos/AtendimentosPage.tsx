@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import {
   CalendarClock,
   CheckCircle2,
@@ -6,78 +7,109 @@ import {
   Layers,
   List,
   Plus,
+  ShieldCheck,
   Timer,
   UserCheck,
   Users,
 } from 'lucide-react'
-import { moverStatus } from '../../lib/api'
-import { COLUNAS, HOJE, PROXIMO, STATUS_LABEL, TRANSICOES } from '../../lib/constants'
-import { useStore } from '../../lib/store'
-import type { Atendimento, Status } from '../../lib/types'
+import type { Atendimento, StatusAtendimento } from '../../domain/types'
+import { COLUNAS, STATUS_LABEL, aguardaValidacao, proximaAcao, validarTransicao } from '../../domain/atendimento'
+import { dentroDoEscopo, pode } from '../../domain/perfis'
+import { moverStatus, validarAtendimento } from '../../lib/api'
+import { HOJE, STATUS_BORDA } from '../../lib/constants'
+import { usePode, useStore, useUsuario } from '../../lib/store'
+import AcessoNegado from '../../components/AcessoNegado'
 import NovoAtendimentoModal from './NovoAtendimentoModal'
 
-function useNomes() {
-  const pacientes = useStore((s) => s.pacientes)
-  const dentistas = useStore((s) => s.dentistas)
-  return {
-    paciente: (id: number) => pacientes.find((p) => p.id === id)?.nome ?? '—',
-    dentista: (id: number) => dentistas.find((d) => d.id === id)?.nome ?? '—',
-  }
-}
-
-const STATUS_BORDER_COLOR: Record<Status, string> = {
-  AG: '#0d9488',
-  FI: '#d97706',
-  EM: '#2563eb',
-  CO: '#059669',
-  CA: '#e11d48',
-  FA: '#64748b',
-}
-
 function Cartao({ a }: { a: Atendimento }) {
-  const nomes = useNomes()
-  const prox = PROXIMO[a.status]
-  const trans = TRANSICOES[a.status]
+  const navigate = useNavigate()
+  const usuario = useUsuario()
+  const pacientes = useStore((s) => s.pacientes)
+  const usuarios = useStore((s) => s.usuarios)
+  const especialidades = useStore((s) => s.especialidades)
+  const evolucoes = useStore((s) => s.evolucoes)
+  const atendimentos = useStore((s) => s.atendimentos)
+
+  const paciente = pacientes.find((p) => p.id === a.pacienteId)
+  const aluno = usuarios.find((u) => u.id === a.alunoId)
+  const especialidade = especialidades.find((e) => e.id === a.especialidadeId)
+  const prox = proximaAcao(a)
+  const temEvolucao = evolucoes.some((e) => e.atendimentoId === a.id)
+  const pendente = aguardaValidacao(a)
+  const atorOcupado = atendimentos.some(
+    (x) => x.id !== a.id && x.status === 'EM' && (x.alunoId === usuario.id || x.supervisorId === usuario.id),
+  )
+
+  const podeProx = prox
+    ? validarTransicao(a, prox.para, {
+        ator: usuario,
+        temEvolucao,
+        temProcedimento: a.procedimentos.length > 0,
+        atorOcupado,
+      }).ok
+    : false
 
   return (
     <div
       className="card"
       draggable
-      style={{ borderLeftColor: STATUS_BORDER_COLOR[a.status] }}
+      style={{ borderLeftColor: STATUS_BORDA[a.status], cursor: 'pointer' }}
       onDragStart={(e) => e.dataTransfer.setData('text/plain', String(a.id))}
+      onClick={() => navigate(`/pacientes/${a.pacienteId}`)}
     >
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-        <b>{nomes.paciente(a.pacienteId)}</b>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 6 }}>
+        <b>{paciente?.nome ?? '—'}</b>
         <span className="mut" style={{ fontSize: 11, fontWeight: 700 }}>
           {a.hora}
         </span>
       </div>
-      <span className="mut" style={{ display: 'block', marginTop: 2 }}>
-        {nomes.dentista(a.dentistaId)}
+
+      <div className="chips" style={{ marginTop: 6 }}>
+        <span className="chip" style={{ fontWeight: 700 }}>
+          {especialidade?.sigla ?? '—'}
+        </span>
+        {pendente && (
+          <span className="bd warn" style={{ fontSize: 10 }} title="Conclusão aguardando o professor">
+            <ShieldCheck size={11} /> Validar
+          </span>
+        )}
+      </div>
+
+      <span className="mut" style={{ display: 'block', marginTop: 4, fontSize: 12 }}>
+        {a.status === 'FI' && !aluno ? 'Aguardando aluno da especialidade' : aluno?.nome ?? 'Sem aluno definido'}
       </span>
+
       <div className="chips">
         {a.procedimentos.map((p) => (
           <span className="chip" key={p}>
             {p}
           </span>
         ))}
+        {!a.procedimentos.length && <span className="mut" style={{ fontSize: 11 }}>Sem procedimento</span>}
       </div>
-      <div className="acts">
-        {prox && (
-          <button className="sm p" onClick={() => moverStatus(a.id, prox[0])}>
-            {prox[1]}
+
+      <div className="acts" onClick={(e) => e.stopPropagation()}>
+        {prox && podeProx && (
+          <button className="sm p" onClick={() => moverStatus(a.id, prox.para)}>
+            {prox.rotulo}
           </button>
         )}
-        {trans.includes('FA') && (
+        {pendente && pode(usuario, 'clinica.validar') && (
+          <button className="sm" onClick={() => validarAtendimento(a.id)}>
+            <ShieldCheck size={12} /> Validar
+          </button>
+        )}
+        {a.status === 'AG' && pode(usuario, 'atendimento.cancelar') && (
           <button className="sm" onClick={() => moverStatus(a.id, 'FA')}>
             Faltou
           </button>
         )}
-        {trans.includes('CA') && (
-          <button className="sm dg" onClick={() => moverStatus(a.id, 'CA')}>
-            Cancelar
-          </button>
-        )}
+        {(a.status === 'AG' || a.status === 'FI' || a.status === 'EM') &&
+          pode(usuario, 'atendimento.cancelar') && (
+            <button className="sm dg" onClick={() => moverStatus(a.id, 'CA')}>
+              Cancelar
+            </button>
+          )}
       </div>
     </div>
   )
@@ -85,23 +117,33 @@ function Cartao({ a }: { a: Atendimento }) {
 
 export default function AtendimentosPage() {
   const atendimentos = useStore((s) => s.atendimentos)
-  const nomes = useNomes()
+  const pacientes = useStore((s) => s.pacientes)
+  const usuarios = useStore((s) => s.usuarios)
+  const especialidades = useStore((s) => s.especialidades)
+  const evolucoes = useStore((s) => s.evolucoes)
+  const usuario = useUsuario()
+  const pode = usePode()
   const [view, setView] = useState<'kanban' | 'lista'>('kanban')
-  const [tab, setTab] = useState<'all' | Status>('all')
+  const [tab, setTab] = useState<'all' | StatusAtendimento>('all')
   const [modal, setModal] = useState(false)
-  const [sobre, setSobre] = useState<Status | null>(null)
+  const [sobre, setSobre] = useState<StatusAtendimento | null>(null)
 
-  const doDia = atendimentos.filter((a) => (a.data ?? HOJE) === HOJE)
+  if (!pode('agenda.ver')) return <AcessoNegado recurso="os atendimentos" />
+
+  const visiveis = atendimentos.filter((a) => dentroDoEscopo(usuario, a.especialidadeId))
+  const doDia = visiveis.filter((a) => a.data === HOJE)
   const lista = doDia
     .filter((a) => tab === 'all' || a.status === tab)
     .sort((a, b) => a.hora.localeCompare(b.hora))
-  const conta = (s: 'all' | Status) => doDia.filter((a) => s === 'all' || a.status === s).length
+  const conta = (s: 'all' | StatusAtendimento) => doDia.filter((a) => s === 'all' || a.status === s).length
+  const pendentes = doDia.filter(aguardaValidacao).length
   const extras = doDia.filter((a) => a.status === 'CA' || a.status === 'FA').length
 
   const stats = [
     { label: 'Hoje Total', val: doDia.length, icon: CalendarClock, color: '#0d9488', bg: 'var(--col)' },
     { label: 'Fila de Espera', val: conta('FI'), icon: Users, color: '#d97706', bg: 'var(--warn-bg)' },
     { label: 'Em Atendimento', val: conta('EM'), icon: Timer, color: '#2563eb', bg: 'var(--info-bg)' },
+    { label: 'Aguardando Validação', val: pendentes, icon: ShieldCheck, color: '#c084fc', bg: 'var(--purple-bg)' },
     { label: 'Concluídos', val: conta('CO'), icon: CheckCircle2, color: '#059669', bg: 'var(--ok-bg)' },
   ]
 
@@ -110,11 +152,18 @@ export default function AtendimentosPage() {
       <div className="top">
         <div>
           <h2>Painel de Atendimentos</h2>
-          <span className="mut">Acompanhamento em tempo real do fluxo clínico diário</span>
+          <span className="mut">
+            Fluxo clínico do dia
+            {usuario.perfil !== 'ADMIN' && usuario.perfil !== 'RECEPCAO'
+              ? ' — filtrado pela sua especialidade'
+              : ' — todas as especialidades'}
+          </span>
         </div>
-        <button className="p" onClick={() => setModal(true)}>
-          <Plus size={16} /> Novo atendimento
-        </button>
+        {pode('agenda.criar') && (
+          <button className="p" onClick={() => setModal(true)}>
+            <Plus size={16} /> Novo atendimento
+          </button>
+        )}
       </div>
 
       <div className="stats-grid">
@@ -195,39 +244,49 @@ export default function AtendimentosPage() {
               <tr>
                 <th>Hora</th>
                 <th>Paciente</th>
-                <th>Dentista</th>
-                <th>Procedimentos</th>
+                <th>Especialidade</th>
+                <th>Aluno</th>
                 <th>Status</th>
                 <th>Ações</th>
               </tr>
             </thead>
             <tbody>
               {lista.map((a) => {
-                const prox = PROXIMO[a.status]
+                const prox = proximaAcao(a)
+                const aluno = usuarios.find((u) => u.id === a.alunoId)?.nome ?? '—'
+                const esp = especialidades.find((e) => e.id === a.especialidadeId)?.sigla ?? '—'
+                const executavel =
+                  prox &&
+                  validarTransicao(a, prox.para, {
+                    ator: usuario,
+                    temEvolucao: evolucoes.some((e) => e.atendimentoId === a.id),
+                    temProcedimento: a.procedimentos.length > 0,
+                    atorOcupado: atendimentos.some(
+                      (x) =>
+                        x.id !== a.id &&
+                        x.status === 'EM' &&
+                        (x.alunoId === usuario.id || x.supervisorId === usuario.id),
+                    ),
+                  }).ok
                 return (
                   <tr key={a.id}>
                     <td>
                       <b>{a.hora}</b>
                     </td>
-                    <td>{nomes.paciente(a.pacienteId)}</td>
-                    <td>{nomes.dentista(a.dentistaId)}</td>
+                    <td>{pacientes.find((p) => p.id === a.pacienteId)?.nome ?? '—'}</td>
+                    <td>{esp}</td>
+                    <td>{aluno}</td>
                     <td>
-                      <div className="chips" style={{ margin: 0 }}>
-                        {a.procedimentos.map((p) => (
-                          <span key={p} className="chip">
-                            {p}
-                          </span>
-                        ))}
-                      </div>
+                      <span className="bd">{STATUS_LABEL[a.status]}</span>{' '}
+                      {aguardaValidacao(a) && <span className="bd warn">Validar</span>}
                     </td>
                     <td>
-                      <span className="bd">{STATUS_LABEL[a.status]}</span>
-                    </td>
-                    <td>
-                      {prox && (
-                        <button className="sm p" onClick={() => moverStatus(a.id, prox[0])}>
-                          {prox[1]}
+                      {prox && executavel ? (
+                        <button className="sm p" onClick={() => moverStatus(a.id, prox.para)}>
+                          {prox.rotulo}
                         </button>
+                      ) : (
+                        <span className="mut">—</span>
                       )}
                     </td>
                   </tr>

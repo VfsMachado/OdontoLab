@@ -1,130 +1,724 @@
-// Camada de acesso a dados. Hoje altera o store em memória; depois, cada função vira uma chamada HTTP.
-import { HOJE, STATUS_LABEL, TRANSICOES } from './constants'
-import { getState, setState, toast } from './store'
-import type { Role, Status, StatusOrcamento } from './types'
-import { idade, minutos } from './utils'
+// ============================================================================
+// Ações de negócio (adaptador em memória do ContratoRepositorio)
+// ----------------------------------------------------------------------------
+// Toda ação: (1) checa permissão do ator, (2) checa escopo por especialidade,
+// (3) aplica a regra de domínio, (4) registra auditoria e (5) avisa via toast.
+// No backend, cada função vira um endpoint — as validações aqui são a referência.
+// ============================================================================
+
+import {
+  aguardaValidacao,
+  validarTransicao,
+} from '../domain/atendimento'
+import { dentroDoEscopo, escopoDe, pode } from '../domain/perfis'
+import { POLITICAS } from '../domain/politicas'
+import type {
+  Anexo,
+  Atendimento,
+  Documento,
+  Especialidade,
+  Face,
+  Perfil,
+  Procedimento,
+  RegistroOdonto,
+  StatusAtendimento,
+  TipoAnexo,
+  TipoDocumento,
+  Usuario,
+} from '../domain/types'
+import { HOJE, TIPO_DOCUMENTO_PREFIXO } from './constants'
+import { getState, setState, toast, usuarioAtual } from './store'
+import type { State } from './store'
+import { minutos } from './utils'
 
 const nextId = (a: { id: number }[]) => Math.max(0, ...a.map((x) => x.id)) + 1
-const DENTISTA_DEMO = 'Dra. Helena Costa' // trocar pelo usuário logado quando houver autenticação
+const dois = (n: number) => String(n).padStart(2, '0')
 
-export const setRole = (role: Role) => setState(() => ({ role }))
-
-export function moverStatus(id: number, para: Status) {
-  const s = getState()
-  const a = s.atendimentos.find((x) => x.id === id)
-  if (!a || a.status === para) return
-  if (!TRANSICOES[a.status].includes(para))
-    return toast(`Transição não permitida: ${STATUS_LABEL[a.status]} → ${STATUS_LABEL[para]}.`)
-  if (para === 'EM' && s.atendimentos.some((x) => x.dentistaId === a.dentistaId && x.status === 'EM'))
-    return toast(`${s.dentistas.find((d) => d.id === a.dentistaId)?.nome} já está com um paciente em atendimento.`)
-  if (para === 'CO' && !a.procedimentos.length) return toast('Registre ao menos um procedimento para concluir.')
-  setState((st) => ({ atendimentos: st.atendimentos.map((x) => (x.id === id ? { ...x, status: para } : x)) }))
-  toast(`Atendimento de ${s.pacientes.find((p) => p.id === a.pacienteId)?.nome}: ${STATUS_LABEL[para]}.`)
+/** Timestamp local coerente com a data fixa da demonstração. */
+function agora(): string {
+  const d = new Date()
+  return `${HOJE}T${dois(d.getHours())}:${dois(d.getMinutes())}`
 }
 
-export function criarAtendimento(d: { pacienteId: number; dentistaId: number; data: string; hora: string; procedimento: string }) {
-  const s = getState()
-  const dur = s.procedimentos.find((x) => x.nome === d.procedimento)?.duracaoMin ?? 30
-  const conflito = s.atendimentos.find(
-    (x) => x.dentistaId === d.dentistaId && (x.data ?? HOJE) === d.data && x.status !== 'CA' && x.status !== 'FA' &&
-      minutos(x.hora) < minutos(d.hora) + dur && minutos(d.hora) < minutos(x.hora) + (x.duracao ?? 30),
-  )
-  if (conflito) {
-    toast(`Conflito: ${s.dentistas.find((x) => x.id === d.dentistaId)?.nome} já tem atendimento às ${conflito.hora}.`)
-    return false
-  }
+function auditar(acao: string, entidade: string, entidadeId: number, detalhe?: string) {
+  const ator = usuarioAtual()
   setState((st) => ({
-    atendimentos: [...st.atendimentos, { id: nextId(st.atendimentos), pacienteId: d.pacienteId, dentistaId: d.dentistaId,
-      hora: d.hora, data: d.data, duracao: dur, status: 'AG', procedimentos: [d.procedimento] }],
+    auditoria: [
+      { id: nextId(st.auditoria), em: agora(), usuarioId: ator.id, acao, entidade, entidadeId, detalhe },
+      ...st.auditoria,
+    ],
   }))
+}
+
+const negar = (msg: string): false => {
+  toast(msg)
+  return false
+}
+
+/**
+ * Descobre a especialidade do registro clínico: a do atendimento quando existe;
+ * senão a do próprio usuário (aluno/professor com escopo único).
+ */
+export function especialidadeDoContexto(
+  s: State,
+  ator: Usuario,
+  atendimentoId?: number,
+  especialidadeId?: number,
+): number | null {
+  if (atendimentoId) {
+    const a = s.atendimentos.find((x) => x.id === atendimentoId)
+    if (a) return a.especialidadeId
+  }
+  if (especialidadeId) return especialidadeId
+  const escopo = escopoDe(ator)
+  if (escopo.tipo === 'especialidades' && escopo.ids.length === 1) return escopo.ids[0]
+  return null
+}
+
+/** Atendimento em cadeira do usuário logado (para vincular registros clínicos). */
+export function atendimentoEmCursoDo(
+  s: State,
+  ator: Usuario,
+  pacienteId: number,
+): Atendimento | undefined {
+  return s.atendimentos.find(
+    (a) =>
+      a.pacienteId === pacienteId &&
+      a.status === 'EM' &&
+      (a.alunoId === ator.id || a.supervisorId === ator.id),
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Sessão (demo)
+// ---------------------------------------------------------------------------
+
+export function trocarUsuario(usuarioId: number) {
+  setState(() => ({ sessao: { usuarioId } }))
+}
+
+// ---------------------------------------------------------------------------
+// Fluxo de atendimento
+// ---------------------------------------------------------------------------
+
+export function moverStatus(id: number, para: StatusAtendimento): boolean {
+  const s = getState()
+  const ator = usuarioAtual(s)
+  const a = s.atendimentos.find((x) => x.id === id)
+  if (!a) return negar('Atendimento não encontrado.')
+  if (a.status === para) return true
+
+  const temEvolucao = s.evolucoes.some((e) => e.atendimentoId === a.id)
+  const temProcedimento = a.procedimentos.length > 0
+  const atorOcupado = s.atendimentos.some(
+    (x) =>
+      x.id !== a.id &&
+      x.status === 'EM' &&
+      (x.alunoId === ator.id || x.supervisorId === ator.id),
+  )
+
+  const r = validarTransicao(a, para, { ator, temEvolucao, temProcedimento, atorOcupado })
+  if (!r.ok) return negar(r.motivo)
+
+  // FI → EM: o aluno assume o atendimento; o professor assume como responsável.
+  let alunoId = a.alunoId
+  let supervisorId = a.supervisorId
+  if (para === 'EM') {
+    if (ator.perfil === 'ALUNO') {
+      alunoId = ator.id
+      supervisorId = ator.supervisorId ?? undefined
+    } else if (ator.perfil === 'PROFESSOR') {
+      supervisorId = ator.id
+      alunoId = a.alunoId ?? ator.id
+    }
+  }
+
+  setState((st) => ({
+    atendimentos: st.atendimentos.map((x) =>
+      x.id !== id
+        ? x
+        : {
+            ...x,
+            status: para,
+            alunoId,
+            supervisorId,
+            iniciadoEm: para === 'EM' ? agora() : x.iniciadoEm,
+            concluidoEm: para === 'CO' ? agora() : para === 'EM' ? undefined : x.concluidoEm,
+          },
+    ),
+  }))
+
+  auditar('atendimento.status', 'atendimento', id, `${a.status} → ${para}`)
+  if (para === 'CO' && r.pendenteValidacao) {
+    toast('Atendimento concluído. Aguardando validação do professor supervisor.')
+  } else {
+    toast(`Atendimento de ${nomePaciente(s, a.pacienteId)}: ${rotuloStatus(para)}.`)
+  }
+  return true
+}
+
+function nomePaciente(s: State, id: number) {
+  return s.pacientes.find((p) => p.id === id)?.nome ?? 'paciente'
+}
+
+function rotuloStatus(s: StatusAtendimento) {
+  return (
+    { AG: 'Agendado', FI: 'Fila de espera', EM: 'Em atendimento', CO: 'Concluído', CA: 'Cancelado', FA: 'Faltou' }[
+      s
+    ] ?? s
+  )
+}
+
+/** Professor valida a conclusão do aluno (ou reabre o atendimento). */
+export function validarAtendimento(id: number, reabrir = false): boolean {
+  const s = getState()
+  const ator = usuarioAtual(s)
+  if (!pode(ator, 'clinica.validar')) return negar('Somente professor supervisor ou admin podem validar.')
+  const a = s.atendimentos.find((x) => x.id === id)
+  if (!a) return negar('Atendimento não encontrado.')
+  if (!dentroDoEscopo(ator, a.especialidadeId))
+    return negar('Atendimento fora da sua especialidade.')
+
+  if (reabrir) {
+    setState((st) => ({
+      atendimentos: st.atendimentos.map((x) =>
+        x.id === id ? { ...x, status: 'EM', concluidoEm: undefined, validadoPorId: undefined, validadoEm: undefined } : x,
+      ),
+    }))
+    auditar('atendimento.reabrir', 'atendimento', id, 'Reabertura para correção')
+    toast('Atendimento reaberto para correção.')
+    return true
+  }
+
+  if (!aguardaValidacao(a)) return negar('Este atendimento não está pendente de validação.')
+  setState((st) => ({
+    atendimentos: st.atendimentos.map((x) =>
+      x.id === id ? { ...x, validadoPorId: ator.id, validadoEm: agora() } : x,
+    ),
+  }))
+  auditar('clinica.validar', 'atendimento', id, 'Validação da conclusão')
+  toast('Atendimento validado.')
+  return true
+}
+
+export interface NovoAtendimento {
+  pacienteId: number
+  especialidadeId: number
+  alunoId?: number
+  data: string
+  hora: string
+  procedimentoId?: number
+}
+
+export function criarAtendimento(d: NovoAtendimento): boolean {
+  const s = getState()
+  const ator = usuarioAtual(s)
+  if (!pode(ator, 'agenda.criar')) return negar('Seu perfil não pode agendar.')
+
+  // Aluno só agenda retorno da própria especialidade e em seu próprio nome.
+  if (ator.perfil === 'ALUNO') {
+    if (!dentroDoEscopo(ator, d.especialidadeId))
+      return negar('Você só pode agendar na sua especialidade.')
+    d = { ...d, alunoId: ator.id }
+  }
+
+  const proc = s.procedimentos.find((p) => p.id === d.procedimentoId)
+  if (proc && proc.especialidadeId !== d.especialidadeId)
+    return negar('O procedimento escolhido pertence a outra especialidade.')
+
+  const dur = proc?.duracaoMin ?? 30
+  const aluno = d.alunoId
+
+  if (aluno) {
+    const alunoObj = s.usuarios.find((u) => u.id === aluno)
+    if (alunoObj && !alunoObj.especialidadeIds.includes(d.especialidadeId))
+      return negar(`${alunoObj.nome} não atua nesta especialidade.`)
+  }
+
+  if (aluno) {
+    const conflito = s.atendimentos.find(
+      (x) =>
+        x.alunoId === aluno &&
+        x.data === d.data &&
+        x.status !== 'CA' &&
+        x.status !== 'FA' &&
+        minutos(x.hora) < minutos(d.hora) + dur &&
+        minutos(d.hora) < minutos(x.hora) + x.duracaoMin,
+    )
+    if (conflito) {
+      const nome = s.usuarios.find((u) => u.id === aluno)?.nome ?? 'Profissional'
+      return negar(`Conflito: ${nome} já tem atendimento às ${conflito.hora}.`)
+    }
+  }
+
+  const paciente = s.pacientes.find((p) => p.id === d.pacienteId)
+  if (!paciente) return negar('Paciente não encontrado.')
+
+  const alunoObj = s.usuarios.find((u) => u.id === aluno)
+
+  setState((st) => ({
+    atendimentos: [
+      ...st.atendimentos,
+      {
+        id: nextId(st.atendimentos),
+        pacienteId: d.pacienteId,
+        especialidadeId: d.especialidadeId,
+        alunoId: aluno,
+        supervisorId: alunoObj?.supervisorId ?? undefined,
+        data: d.data,
+        hora: d.hora,
+        duracaoMin: dur,
+        status: 'AG',
+        procedimentos: proc ? [proc.nome] : [],
+        criadoPorId: ator.id,
+        criadoEm: agora(),
+      },
+    ],
+  }))
+  auditar('agenda.criar', 'atendimento', nextId(s.atendimentos), `${d.data} ${d.hora}`)
   toast('Atendimento agendado.')
   return true
 }
 
-export function criarPaciente(v: Record<string, string>) {
-  if (idade(v.nascimento) < 18 && !v.responsavel?.trim()) {
-    toast('Paciente menor de 18 anos precisa de responsável legal.')
-    return false
-  }
-  setState((st) => {
-    const id = nextId(st.pacientes)
-    return {
-      pacientes: [...st.pacientes, { id, nome: v.nome, cpf: v.cpf || '—', rg: v.rg, sexo: v.sexo, nascimento: v.nascimento,
-        telefone: v.telefone || '—', whatsapp: v.whatsapp, cep: v.cep, endereco: v.endereco || '—',
-        alergias: v.alergias || 'Nenhuma', observacoes: v.observacoes || '—', responsavel: v.responsavel || undefined }],
-      odonto: { ...st.odonto, [id]: {} },
-    }
-  })
+// ---------------------------------------------------------------------------
+// Cadastros
+// ---------------------------------------------------------------------------
+
+export function criarPaciente(v: Record<string, string>): boolean {
+  const s = getState()
+  const ator = usuarioAtual(s)
+  if (!pode(ator, 'paciente.criar')) return negar('Seu perfil não pode cadastrar pacientes.')
+  if (!v.nome?.trim()) return negar('Informe o nome do paciente.')
+
+  const id = nextId(s.pacientes)
+  setState((st) => ({
+    pacientes: [
+      ...st.pacientes,
+      {
+        id,
+        nome: v.nome.trim(),
+        cpf: v.cpf || '—',
+        rg: v.rg,
+        sexo: v.sexo,
+        nascimento: v.nascimento,
+        telefone: v.telefone || '—',
+        whatsapp: v.whatsapp,
+        cep: v.cep,
+        endereco: v.endereco || '—',
+        alergias: v.alergias || 'Nenhuma',
+        observacoes: v.observacoes || '—',
+        responsavel: v.responsavel || undefined,
+        criadoEm: agora(),
+        criadoPorId: ator.id,
+        ativo: true,
+      },
+    ],
+  }))
+  auditar('paciente.criar', 'paciente', id, v.nome)
   toast('Paciente cadastrado.')
   return true
 }
 
-export function criarDentista(v: Record<string, string>) {
+export function criarUsuario(v: Record<string, string>): boolean {
+  const s = getState()
+  const ator = usuarioAtual(s)
+  if (!pode(ator, 'usuario.gerenciar')) return negar('Somente o administrador gerencia usuários.')
+  if (!v.nome?.trim() || !v.email?.trim()) return negar('Nome e e-mail são obrigatórios.')
+
+  const perfil = (v.perfil || 'ALUNO') as Perfil
+  const especialidadeIds = (v.especialidades || '')
+    .split(',')
+    .map((x) => Number(x))
+    .filter((n) => Number.isFinite(n) && n > 0)
+
+  if ((perfil === 'ALUNO' || perfil === 'PROFESSOR') && !especialidadeIds.length)
+    return negar('Aluno e professor precisam de ao menos uma especialidade.')
+
+  const id = nextId(s.usuarios)
   setState((st) => ({
-    dentistas: [...st.dentistas, { id: nextId(st.dentistas), nome: v.nome, cro: v.cro, vinculo: v.vinculo,
-      especialidades: v.especialidades ? v.especialidades.split(',').map((e) => e.trim()) : ['Clínica geral'],
-      horarios: v.horarios || 'A definir' }],
+    usuarios: [
+      ...st.usuarios,
+      {
+        id,
+        nome: v.nome.trim(),
+        email: v.email.trim(),
+        perfil,
+        ativo: true,
+        cro: v.cro || undefined,
+        matricula: v.matricula || undefined,
+        especialidadeIds,
+        supervisorId: v.supervisorId ? Number(v.supervisorId) : null,
+        telefone: v.telefone || undefined,
+        criadoEm: agora(),
+      },
+    ],
   }))
-  toast('Dentista cadastrado.')
+  auditar('usuario.criar', 'usuario', id, `${perfil}: ${v.nome}`)
+  toast('Usuário criado.')
+  return true
 }
 
-export function criarProcedimento(v: Record<string, string>) {
+export function alternarAtivoUsuario(id: number): boolean {
+  const s = getState()
+  const ator = usuarioAtual(s)
+  if (!pode(ator, 'usuario.gerenciar')) return negar('Somente o administrador gerencia usuários.')
+  if (id === ator.id) return negar('Você não pode desativar o seu próprio usuário.')
+
+  const u = s.usuarios.find((x) => x.id === id)
+  if (!u) return negar('Usuário não encontrado.')
+
   setState((st) => ({
-    procedimentos: [...st.procedimentos, { nome: v.nome, codigo: v.codigo || '—', especialidade: v.especialidade,
-      valor: Number(v.valor), duracaoMin: Number(v.duracaoMin) || 30 }],
+    usuarios: st.usuarios.map((x) => (x.id === id ? { ...x, ativo: !x.ativo } : x)),
   }))
+  auditar('usuario.status', 'usuario', id, u.ativo ? 'desativado' : 'ativado')
+  toast(`Usuário ${u.ativo ? 'desativado' : 'ativado'}.`)
+  return true
+}
+
+export function criarEspecialidade(v: Record<string, string>): boolean {
+  const s = getState()
+  const ator = usuarioAtual(s)
+  if (!pode(ator, 'especialidade.gerenciar')) return negar('Somente o administrador gerencia especialidades.')
+  if (!v.nome?.trim() || !v.sigla?.trim()) return negar('Informe nome e sigla.')
+
+  const id = nextId(s.especialidades)
+  setState((st) => ({
+    especialidades: [...st.especialidades, { id, nome: v.nome.trim(), sigla: v.sigla.trim().toUpperCase(), ativa: true }],
+  }))
+  auditar('especialidade.criar', 'especialidade', id, v.nome)
+  toast('Especialidade criada.')
+  return true
+}
+
+export function alternarEspecialidadeAtiva(id: number): boolean {
+  const s = getState()
+  const ator = usuarioAtual(s)
+  if (!pode(ator, 'especialidade.gerenciar')) return negar('Somente o administrador gerencia especialidades.')
+  setState((st) => ({
+    especialidades: st.especialidades.map((e) => (e.id === id ? { ...e, ativa: !e.ativa } : e)),
+  }))
+  auditar('especialidade.status', 'especialidade', id)
+  toast('Especialidade atualizada.')
+  return true
+}
+
+export function criarProcedimento(v: Record<string, string>): boolean {
+  const s = getState()
+  const ator = usuarioAtual(s)
+  if (!pode(ator, 'procedimento.gerenciar')) return negar('Somente o administrador gerencia procedimentos.')
+
+  const id = nextId(s.procedimentos)
+  setState((st) => ({
+    procedimentos: [
+      ...st.procedimentos,
+      {
+        id,
+        nome: v.nome,
+        codigo: v.codigo || '—',
+        especialidadeId: Number(v.especialidadeId) || 1,
+        valor: Number(v.valor) || 0,
+        duracaoMin: Number(v.duracaoMin) || 30,
+        ativo: true,
+      },
+    ],
+  }))
+  auditar('procedimento.criar', 'procedimento', id, v.nome)
   toast('Procedimento cadastrado.')
+  return true
 }
 
-export function criarOrcamento(pacienteId: number, procedimento: string, qtd: number) {
-  const proc = getState().procedimentos.find((x) => x.nome === procedimento)
-  if (!proc) return
+// ---------------------------------------------------------------------------
+// Prontuário
+// ---------------------------------------------------------------------------
+
+export function registrarCondicao(
+  pacienteId: number,
+  dente: number,
+  condicao: RegistroOdonto['condicao'],
+  face: Face,
+  opts?: { atendimentoId?: number; especialidadeId?: number },
+): boolean {
+  const s = getState()
+  const ator = usuarioAtual(s)
+  if (!pode(ator, 'clinica.editar')) return negar('Seu perfil não edita prontuário.')
+
+  const atendimentoId = opts?.atendimentoId
+  const especialidadeId = especialidadeDoContexto(s, ator, atendimentoId, opts?.especialidadeId)
+  if (!especialidadeId) return negar('Selecione o atendimento antes de registrar no odontograma.')
+  if (!dentroDoEscopo(ator, especialidadeId))
+    return negar('Este dente pertence a outra especialidade.')
+
+  const anterior = s.registros.find(
+    (r) => r.pacienteId === pacienteId && r.dente === dente && r.face === face && r.especialidadeId === especialidadeId,
+  )?.condicao
+
   setState((st) => ({
-    orcamentos: [...st.orcamentos, { id: nextId(st.orcamentos), pacienteId, valor: proc.valor * qtd,
-      itens: [(qtd > 1 ? `${qtd}× ` : '') + proc.nome], status: 'Pendente' }],
+    registros: [
+      {
+        id: nextId(st.registros),
+        pacienteId,
+        atendimentoId,
+        especialidadeId,
+        dente,
+        face,
+        condicao,
+        anterior: anterior && anterior !== condicao ? anterior : undefined,
+        autorId: ator.id,
+        criadoEm: agora(),
+      },
+      ...st.registros,
+    ],
   }))
-  toast('Orçamento criado como pendente.')
+  auditar('clinica.odontograma', 'paciente', pacienteId, `Dente ${dente} → ${condicao}`)
+  toast(`Dente ${dente}: condição registrada.`)
+  return true
 }
 
-export function decidirOrcamento(id: number, status: StatusOrcamento) {
+export function salvarEvolucao(
+  pacienteId: number,
+  texto: string,
+  atendimentoId?: number,
+  especialidadeId?: number,
+): boolean {
+  const s = getState()
+  const ator = usuarioAtual(s)
+  if (!pode(ator, 'clinica.editar')) return negar('Seu perfil não edita prontuário.')
+  if (!texto.trim()) return negar('Escreva a evolução antes de salvar.')
+
+  const esp = especialidadeDoContexto(s, ator, atendimentoId, especialidadeId)
+  if (!esp) return negar('Selecione o atendimento antes de salvar a evolução.')
+  if (!dentroDoEscopo(ator, esp)) return negar('Evolução fora da sua especialidade.')
+
+  setState((st) => ({
+    evolucoes: [
+      {
+        id: nextId(st.evolucoes),
+        pacienteId,
+        atendimentoId,
+        especialidadeId: esp,
+        autorId: ator.id,
+        texto: texto.trim(),
+        criadoEm: agora(),
+      },
+      ...st.evolucoes,
+    ],
+  }))
+  auditar('clinica.evolucao', 'paciente', pacienteId, `Atendimento #${atendimentoId ?? '—'}`)
+  toast('Evolução salva no prontuário.')
+  return true
+}
+
+export function validarEvolucao(id: number): boolean {
+  const s = getState()
+  const ator = usuarioAtual(s)
+  if (!pode(ator, 'clinica.validar')) return negar('Somente professor supervisor ou admin podem validar.')
+  const e = s.evolucoes.find((x) => x.id === id)
+  if (!e) return negar('Evolução não encontrada.')
+  if (!dentroDoEscopo(ator, e.especialidadeId)) return negar('Evolução fora da sua especialidade.')
+
+  setState((st) => ({
+    evolucoes: st.evolucoes.map((x) =>
+      x.id === id ? { ...x, validadoPorId: ator.id, validadoEm: agora() } : x,
+    ),
+  }))
+  auditar('clinica.validar', 'evolucao', id)
+  toast('Evolução validada.')
+  return true
+}
+
+// ---------------------------------------------------------------------------
+// Anexos
+// ---------------------------------------------------------------------------
+
+export function anexarArquivo(d: {
+  pacienteId: number
+  atendimentoId?: number
+  tipo: TipoAnexo
+  file: File
+  descricao?: string
+}): boolean {
+  const s = getState()
+  const ator = usuarioAtual(s)
+  if (!pode(ator, 'anexo.enviar')) return negar('Seu perfil não pode anexar arquivos.')
+
+  const esp = especialidadeDoContexto(s, ator, d.atendimentoId)
+  if (!esp) return negar('Abra um atendimento para anexar o arquivo.')
+  if (!dentroDoEscopo(ator, esp)) return negar('Anexo fora da sua especialidade.')
+
+  const limite = POLITICAS.anexos.limiteMb * 1024 * 1024
+  if (d.file.size > limite) return negar(`Arquivo acima de ${POLITICAS.anexos.limiteMb} MB.`)
+  if (!POLITICAS.anexos.aceitos.includes(d.file.type))
+    return negar('Formato não aceito. Envie imagem, PDF ou DICOM.')
+
+  setState((st) => ({
+    anexos: [
+      {
+        id: nextId(st.anexos),
+        pacienteId: d.pacienteId,
+        atendimentoId: d.atendimentoId,
+        especialidadeId: esp,
+        tipo: d.tipo,
+        nome: d.file.name,
+        mime: d.file.type,
+        tamanhoBytes: d.file.size,
+        url: URL.createObjectURL(d.file),
+        enviadoPorId: ator.id,
+        enviadoEm: agora(),
+        descricao: d.descricao,
+      },
+      ...st.anexos,
+    ],
+  }))
+  auditar('anexo.enviar', 'paciente', d.pacienteId, d.file.name)
+  toast('Anexo enviado.')
+  return true
+}
+
+// ---------------------------------------------------------------------------
+// Documentos clínicos
+// ---------------------------------------------------------------------------
+
+export function emitirDocumento(d: {
+  pacienteId: number
+  atendimentoId?: number
+  especialidadeId?: number
+  tipo: TipoDocumento
+  titulo: string
+  conteudo: string
+}): Documento | null {
+  const s = getState()
+  const ator = usuarioAtual(s)
+  if (!pode(ator, 'documento.emitir')) return null
+  if (!d.titulo.trim() || !d.conteudo.trim()) {
+    toast('Preencha título e conteúdo do documento.')
+    return null
+  }
+
+  const esp = especialidadeDoContexto(s, ator, d.atendimentoId, d.especialidadeId)
+  if (!esp) {
+    toast('Abra um atendimento para emitir o documento.')
+    return null
+  }
+  if (!dentroDoEscopo(ator, esp)) {
+    toast('Documento fora da sua especialidade.')
+    return null
+  }
+
+  const ano = HOJE.slice(0, 4)
+  const prefixo = TIPO_DOCUMENTO_PREFIXO[d.tipo]
+  const seq = s.documentos.filter((x) => x.numero.startsWith(prefixo)).length + 1
+  const numero = `${prefixo}-${ano}-${String(seq).padStart(4, '0')}`
+
+  const doc: Documento = {
+    id: nextId(s.documentos),
+    numero,
+    pacienteId: d.pacienteId,
+    atendimentoId: d.atendimentoId,
+    especialidadeId: esp,
+    tipo: d.tipo,
+    titulo: d.titulo.trim(),
+    conteudo: d.conteudo.trim(),
+    emitidoPorId: ator.id,
+    emitidoEm: agora(),
+  }
+
+  setState((st) => ({ documentos: [doc, ...st.documentos] }))
+  auditar('documento.emitir', 'documento', doc.id, numero)
+  toast(`${numero} emitido.`)
+  return doc
+}
+
+export function validarDocumento(id: number): boolean {
+  const s = getState()
+  const ator = usuarioAtual(s)
+  if (!pode(ator, 'documento.validar')) return negar('Somente professor supervisor pode validar documentos.')
+  const d = s.documentos.find((x) => x.id === id)
+  if (!d) return negar('Documento não encontrado.')
+  if (!dentroDoEscopo(ator, d.especialidadeId)) return negar('Documento fora da sua especialidade.')
+
+  setState((st) => ({
+    documentos: st.documentos.map((x) =>
+      x.id === id ? { ...x, validadoPorId: ator.id, validadoEm: agora() } : x,
+    ),
+  }))
+  auditar('documento.validar', 'documento', id, d.numero)
+  toast('Documento validado.')
+  return true
+}
+
+// ---------------------------------------------------------------------------
+// Financeiro
+// ---------------------------------------------------------------------------
+
+export function criarOrcamento(pacienteId: number, procedimentoId: number, qtd: number): boolean {
+  const s = getState()
+  const ator = usuarioAtual(s)
+  if (!pode(ator, 'financeiro.operar')) return negar('Seu perfil não opera o financeiro.')
+  const proc = s.procedimentos.find((p) => p.id === procedimentoId)
+  if (!proc) return negar('Procedimento não encontrado.')
+
+  const id = nextId(s.orcamentos)
+  setState((st) => ({
+    orcamentos: [
+      ...st.orcamentos,
+      {
+        id,
+        pacienteId,
+        especialidadeId: proc.especialidadeId,
+        valor: proc.valor * qtd,
+        itens: [(qtd > 1 ? `${qtd}× ` : '') + proc.nome],
+        status: 'Pendente',
+        criadoPorId: ator.id,
+        criadoEm: agora(),
+      },
+    ],
+  }))
+  auditar('financeiro.orcamento', 'orcamento', id, proc.nome)
+  toast('Orçamento criado como pendente.')
+  return true
+}
+
+export function decidirOrcamento(id: number, status: 'Aprovado' | 'Recusado'): boolean {
+  const s = getState()
+  const ator = usuarioAtual(s)
+  if (!pode(ator, 'financeiro.operar')) return negar('Seu perfil não opera o financeiro.')
+  const o = s.orcamentos.find((x) => x.id === id)
+  if (!o) return negar('Orçamento não encontrado.')
+
   setState((st) => {
-    const o = st.orcamentos.find((x) => x.id === id)
-    if (!o) return {}
     const base = nextId(st.parcelas)
-    const novas = status === 'Aprovado'
-      ? [1, 2].map((n, i) => ({ id: base + i, pacienteId: o.pacienteId, descricao: `Orçamento #${o.id}`,
-          numero: n, total: 2, valor: o.valor / 2, vencimento: n === 1 ? '2026-12-28' : '2027-01-28', pago: false }))
-      : []
+    const novas =
+      status === 'Aprovado'
+        ? [1, 2].map((n, i) => ({
+            id: base + i,
+            pacienteId: o.pacienteId,
+            orcamentoId: o.id,
+            descricao: `Orçamento #${o.id}`,
+            numero: n,
+            total: 2,
+            valor: Number((o.valor / 2).toFixed(2)),
+            vencimento: n === 1 ? '2026-12-28' : '2027-01-28',
+            pago: false,
+          }))
+        : []
     return {
       orcamentos: st.orcamentos.map((x) => (x.id === id ? { ...x, status } : x)),
       parcelas: [...st.parcelas, ...novas],
     }
   })
+  auditar('financeiro.decisao', 'orcamento', id, status)
   toast(status === 'Aprovado' ? 'Orçamento aprovado. Parcelas geradas.' : 'Orçamento recusado.')
+  return true
 }
 
-export function pagarParcela(id: number) {
-  setState((st) => ({ parcelas: st.parcelas.map((p) => (p.id === id ? { ...p, pago: true } : p)) }))
+export function pagarParcela(id: number): boolean {
+  const s = getState()
+  const ator = usuarioAtual(s)
+  if (!pode(ator, 'financeiro.operar')) return negar('Seu perfil não opera o financeiro.')
+  setState((st) => ({
+    parcelas: st.parcelas.map((p) => (p.id === id ? { ...p, pago: true, pagoEm: HOJE } : p)),
+  }))
+  auditar('financeiro.baixa', 'parcela', id)
   toast('Pagamento registrado.')
-}
-
-export function registrarCondicao(pacienteId: number, dente: number, condicao: string, face: string) {
-  setState((st) => {
-    const atual = st.odonto[pacienteId] ?? {}
-    return {
-      odonto: { ...st.odonto, [pacienteId]: { ...atual, [dente]: condicao } },
-      registros: [{ pacienteId, dente, condicao, anterior: atual[dente] ?? 'higido', face, dentista: DENTISTA_DEMO, data: HOJE }, ...st.registros],
-    }
-  })
-  toast(`Dente ${dente}: condição registrada.`)
-}
-
-export function salvarEvolucao(pacienteId: number, texto: string) {
-  if (!texto.trim()) {
-    toast('Escreva a evolução antes de salvar.')
-    return false
-  }
-  setState((st) => ({ evolucoes: [{ pacienteId, data: HOJE, dentista: DENTISTA_DEMO, texto }, ...st.evolucoes] }))
-  toast('Evolução salva.')
   return true
 }

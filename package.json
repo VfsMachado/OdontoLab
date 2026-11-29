@@ -2,12 +2,13 @@
   "name": "odontolab",
   "private": true,
   "version": "1.0.0",
-  "description": "Sistema moderno de gestão clínica e laboratorial odontológica",
+  "description": "Sistema de gestão para clínica-escola de Odontologia",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
+    "test": "esbuild tests/regras.ts --bundle --platform=node --format=cjs --outfile=.tmp/regras.cjs && node .tmp/regras.cjs",
     "preview": "vite preview"
   },
   "dependencies": {
