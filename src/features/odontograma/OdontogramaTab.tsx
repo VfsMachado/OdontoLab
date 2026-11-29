@@ -1,5 +1,13 @@
 import { useState } from 'react'
-import { Check, ClipboardList, Info, ShieldCheck } from 'lucide-react'
+import {
+  Activity,
+  Check,
+  ClipboardList,
+  Filter,
+  Info,
+  ShieldCheck,
+  Sparkles,
+} from 'lucide-react'
 import { CONDICOES, FACES } from '../../lib/constants'
 import { registrarCondicao } from '../../lib/api'
 import { useStore } from '../../lib/store'
@@ -22,12 +30,62 @@ export default function OdontogramaTab({ paciente }: { paciente: Paciente }) {
   const [sel, setSel] = useState<number | null>(null)
   const [cond, setCond] = useState('carie')
   const [face, setFace] = useState(FACES[0])
+  const [filtroCondicao, setFiltroCondicao] = useState<string>('all')
+
   const historico = registros.filter((r) => r.pacienteId === paciente.id)
+
+  // Estatísticas dos dentes do paciente
+  const totaisCondicoes: Record<string, number> = {}
+  Object.values(mapa).forEach((c) => {
+    totaisCondicoes[c] = (totaisCondicoes[c] || 0) + 1
+  })
+
+  const contagemCarie = totaisCondicoes['carie'] || 0
+  const contagemCanal = totaisCondicoes['canal'] || 0
+  const contagemRestauracao = totaisCondicoes['restauracao'] || 0
+  const contagemImplante = totaisCondicoes['implante'] || 0
+  const contagemAusente = totaisCondicoes['ausente'] || 0
 
   return (
     <div className="two">
       <div className="box">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+        {/* Sumário Clínico Dental */}
+        <div className="stats-grid" style={{ marginBottom: 14 }}>
+          <div className="stat-card" style={{ padding: 12 }}>
+            <div className="stat-info">
+              <span className="stat-label">Cáries Ativas</span>
+              <span className="stat-val" style={{ color: contagemCarie ? 'var(--bad)' : 'inherit', fontSize: 18 }}>
+                {contagemCarie}
+              </span>
+            </div>
+          </div>
+          <div className="stat-card" style={{ padding: 12 }}>
+            <div className="stat-info">
+              <span className="stat-label">Endodontia (Canal)</span>
+              <span className="stat-val" style={{ color: contagemCanal ? 'var(--warn)' : 'inherit', fontSize: 18 }}>
+                {contagemCanal}
+              </span>
+            </div>
+          </div>
+          <div className="stat-card" style={{ padding: 12 }}>
+            <div className="stat-info">
+              <span className="stat-label">Restaurações</span>
+              <span className="stat-val" style={{ color: 'var(--info)', fontSize: 18 }}>
+                {contagemRestauracao}
+              </span>
+            </div>
+          </div>
+          <div className="stat-card" style={{ padding: 12 }}>
+            <div className="stat-info">
+              <span className="stat-label">Implantes / Ausentes</span>
+              <span className="stat-val" style={{ color: 'var(--ok)', fontSize: 18 }}>
+                {contagemImplante + contagemAusente}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, flexWrap: 'wrap', gap: 8 }}>
           <div className="tabs">
             <button
               className={deciduos ? '' : 'on'}
@@ -36,7 +94,7 @@ export default function OdontogramaTab({ paciente }: { paciente: Paciente }) {
                 setSel(null)
               }}
             >
-              Dentes Permanentes (Adulto)
+              Permanentes (32 dentes)
             </button>
             <button
               className={deciduos ? 'on' : ''}
@@ -45,16 +103,30 @@ export default function OdontogramaTab({ paciente }: { paciente: Paciente }) {
                 setSel(null)
               }}
             >
-              Dentes Decíduos (Infantil)
+              Decíduos / Infantil (20 dentes)
             </button>
           </div>
-          <span className="mut" style={{ fontSize: 11 }}>
-            Clique no dente para alterar
-          </span>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <Filter size={14} style={{ color: 'var(--mut)' }} />
+            <select
+              value={filtroCondicao}
+              onChange={(e) => setFiltroCondicao(e.target.value)}
+              style={{ fontSize: 12, padding: '4px 8px' }}
+              aria-label="Filtrar dentes por condição"
+            >
+              <option value="all">Todas as condições</option>
+              {Object.entries(CONDICOES).map(([k, [nome]]) => (
+                <option key={k} value={k}>
+                  {nome}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
 
-        <div style={{ textAlign: 'center', margin: '4px 0', fontSize: 11, color: 'var(--mut)', fontWeight: 600 }}>
-          ARCADA SUPERIOR (MAXILA)
+        <div style={{ textAlign: 'center', margin: '6px 0', fontSize: 11, color: 'var(--mut)', fontWeight: 700, letterSpacing: '0.05em' }}>
+          ARCADA SUPERIOR (MAXILA) — VISTA VESTIBULAR
         </div>
 
         <div className="arch">
@@ -63,6 +135,8 @@ export default function OdontogramaTab({ paciente }: { paciente: Paciente }) {
               {lado.map((n) => {
                 const c = mapa[n] ?? 'higido'
                 const cor = CONDICOES[c][1]
+                const destacado = filtroCondicao === 'all' || c === filtroCondicao
+
                 return (
                   <button
                     key={n}
@@ -70,7 +144,9 @@ export default function OdontogramaTab({ paciente }: { paciente: Paciente }) {
                     aria-label={`Dente ${n}, ${CONDICOES[c][0]}`}
                     style={{
                       borderColor: cor,
-                      background: c !== 'higido' ? `${cor}25` : undefined,
+                      background: c !== 'higido' ? `${cor}33` : undefined,
+                      opacity: destacado ? 1 : 0.25,
+                      boxShadow: c !== 'higido' ? `0 0 8px ${cor}40` : undefined,
                     }}
                     onClick={() => {
                       setSel(n)
@@ -85,8 +161,8 @@ export default function OdontogramaTab({ paciente }: { paciente: Paciente }) {
           ))}
         </div>
 
-        <div style={{ textAlign: 'center', margin: '14px 0 4px', fontSize: 11, color: 'var(--mut)', fontWeight: 600 }}>
-          ARCADA INFERIOR (MANDÍBULA)
+        <div style={{ textAlign: 'center', margin: '14px 0 6px', fontSize: 11, color: 'var(--mut)', fontWeight: 700, letterSpacing: '0.05em' }}>
+          ARCADA INFERIOR (MANDÍBULA) — VISTA VESTIBULAR
         </div>
 
         <div className="arch">
@@ -95,6 +171,8 @@ export default function OdontogramaTab({ paciente }: { paciente: Paciente }) {
               {lado.map((n) => {
                 const c = mapa[n] ?? 'higido'
                 const cor = CONDICOES[c][1]
+                const destacado = filtroCondicao === 'all' || c === filtroCondicao
+
                 return (
                   <button
                     key={n}
@@ -102,10 +180,12 @@ export default function OdontogramaTab({ paciente }: { paciente: Paciente }) {
                     aria-label={`Dente ${n}, ${CONDICOES[c][0]}`}
                     style={{
                       borderColor: cor,
-                      background: c !== 'higido' ? `${cor}25` : undefined,
+                      background: c !== 'higido' ? `${cor}33` : undefined,
                       borderRadius: '16px 16px 10px 10px',
                       alignItems: 'flex-start',
                       padding: '4px 0 0',
+                      opacity: destacado ? 1 : 0.25,
+                      boxShadow: c !== 'higido' ? `0 0 8px ${cor}40` : undefined,
                     }}
                     onClick={() => {
                       setSel(n)
@@ -181,13 +261,13 @@ export default function OdontogramaTab({ paciente }: { paciente: Paciente }) {
       </div>
 
       <div className="box">
-        <h3>Histórico Odontológico</h3>
+        <h3>Histórico Odontológico Detalhado</h3>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           {historico.map((r, i) => (
             <div
               key={i}
               style={{
-                padding: 10,
+                padding: 12,
                 background: 'var(--col)',
                 borderRadius: 10,
                 border: '1px solid var(--bd)',
@@ -199,7 +279,7 @@ export default function OdontogramaTab({ paciente }: { paciente: Paciente }) {
                   {r.face ?? 'Dente inteiro'}
                 </span>
               </div>
-              <div style={{ margin: '4px 0', fontSize: 13 }}>
+              <div style={{ margin: '6px 0', fontSize: 13.5 }}>
                 {r.anterior ? `${CONDICOES[r.anterior][0]} → ` : ''}
                 <b style={{ color: CONDICOES[r.condicao]?.[1] ?? 'inherit' }}>
                   {CONDICOES[r.condicao][0]}

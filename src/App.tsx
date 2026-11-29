@@ -7,10 +7,13 @@ import {
   FileSpreadsheet,
   Shield,
   Sparkles,
+  Moon,
+  Sun,
+  Activity,
 } from 'lucide-react'
 import { setRole } from './lib/api'
 import { ROLE_LABEL } from './lib/constants'
-import { useStore } from './lib/store'
+import { toggleTheme, useStore } from './lib/store'
 import type { Role } from './lib/types'
 import AgendaPage from './features/agenda/AgendaPage'
 import AtendimentosPage from './features/atendimentos/AtendimentosPage'
@@ -30,6 +33,7 @@ const NAV = [
 export default function App() {
   const role = useStore((s) => s.role)
   const toast = useStore((s) => s.toast)
+  const theme = useStore((s) => s.theme)
 
   return (
     <>
@@ -43,7 +47,7 @@ export default function App() {
           </div>
           <div>
             <h1 className="brand-title">OdontoLab</h1>
-            <span className="brand-subtitle">Gestão Clínica</span>
+            <span className="brand-subtitle">Gestão Clínica Odontológica</span>
           </div>
         </div>
 
@@ -62,13 +66,34 @@ export default function App() {
 
         <div className="sp" />
 
+        <div className="theme-toggle-wrap">
+          <button
+            type="button"
+            className="theme-btn"
+            onClick={toggleTheme}
+            aria-label="Alternar tema claro e escuro"
+          >
+            {theme === 'dark' ? (
+              <>
+                <Moon size={16} className="theme-icon moon" />
+                <span>Modo Escuro (Dark)</span>
+              </>
+            ) : (
+              <>
+                <Sun size={16} className="theme-icon sun" />
+                <span>Modo Claro (Light)</span>
+              </>
+            )}
+          </button>
+        </div>
+
         <div className="user-profile-box">
           <div className="user-profile-header">
             <div className="user-avatar">
               <Shield size={16} />
             </div>
             <div className="user-info">
-              <span className="user-name">Perfil de Acesso</span>
+              <span className="user-name">Perfil Ativo</span>
               <span className="user-badge">{ROLE_LABEL[role]}</span>
             </div>
           </div>
