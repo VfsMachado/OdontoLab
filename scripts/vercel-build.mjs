@@ -24,7 +24,7 @@ await build({
   bundle: true,
   platform: 'node',
   format: 'esm',
-  target: 'node20',
+  target: 'node22',
   outfile: `${fn}/index.mjs`,
   external: ['pg-native'],
   // Dependências CommonJS (express, pg…) usam require(); em ESM precisamos recriá-lo.
@@ -33,7 +33,7 @@ await build({
 })
 writeFileSync(
   `${fn}/.vc-config.json`,
-  JSON.stringify({ runtime: 'nodejs20.x', handler: 'index.mjs', launcherType: 'Nodejs', maxDuration: 30 }, null, 2),
+  JSON.stringify({ runtime: 'nodejs22.x', handler: 'index.mjs', launcherType: 'Nodejs', maxDuration: 30 }, null, 2),
 )
 writeFileSync(`${fn}/package.json`, JSON.stringify({ type: 'module' }))
 
