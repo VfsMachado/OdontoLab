@@ -24,6 +24,7 @@ function sincronizada<F extends Fn>(nome: string, regra: F): F {
 export const moverStatus = sincronizada('moverStatus', regras.moverStatus)
 export const validarAtendimento = sincronizada('validarAtendimento', regras.validarAtendimento)
 export const criarAtendimento = sincronizada('criarAtendimento', regras.criarAtendimento)
+export const editarAtendimento = sincronizada('editarAtendimento', regras.editarAtendimento)
 export const criarPaciente = sincronizada('criarPaciente', regras.criarPaciente)
 export const editarPaciente = sincronizada('editarPaciente', regras.editarPaciente)
 export const editarUsuario = sincronizada('editarUsuario', regras.editarUsuario)

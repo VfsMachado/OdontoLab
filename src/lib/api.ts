@@ -8,6 +8,7 @@
 
 import {
   aguardaValidacao,
+  podeRemarcar,
   validarTransicao,
 } from '../domain/atendimento'
 import { pacientesVisiveis } from '../domain/consultas'
@@ -247,75 +248,152 @@ export interface NovoAtendimento {
   procedimentoId?: number
 }
 
+interface AgendamentoOk {
+  dur: number
+  proc?: Procedimento
+  aluno?: Usuario
+}
+
+/**
+ * Regras comuns de agendar e remarcar: escopo, procedimento e responsável da
+ * especialidade, e nenhum choque de horário (do responsável nem do paciente).
+ */
+function validarAgendamento(
+  s: State,
+  ator: Usuario,
+  d: NovoAtendimento,
+  opts: { ignorarId?: number; duracaoAtual?: number } = {},
+): string | AgendamentoOk {
+  if (!d || !RE_DATA.test(String(d.data)) || !dataValida(String(d.data)) || !RE_HORA.test(String(d.hora)))
+    return 'Informe data e horário válidos.'
+  if (!dentroDoEscopo(ator, d.especialidadeId)) return 'Você só pode agendar na sua especialidade.'
+  const esp = s.especialidades.find((e) => e.id === d.especialidadeId)
+  if (!esp || !esp.ativa) return 'Especialidade inválida ou inativa.'
+  const paciente = s.pacientes.find((p) => p.id === d.pacienteId)
+  if (!paciente) return 'Paciente não encontrado.'
+  if (ator.perfil === 'ALUNO' && !pacientesVisiveis(ator, [paciente], s.atendimentos).length)
+    return 'Paciente fora da sua especialidade.'
+
+  const proc = d.procedimentoId ? s.procedimentos.find((p) => p.id === d.procedimentoId && p.ativo) : undefined
+  if (d.procedimentoId && !proc) return 'Procedimento não encontrado.'
+  if (proc && proc.especialidadeId !== d.especialidadeId)
+    return 'O procedimento escolhido pertence a outra especialidade.'
+  const dur = proc?.duracaoMin ?? opts.duracaoAtual ?? 30
+
+  const aluno = d.alunoId ? s.usuarios.find((u) => u.id === d.alunoId) : undefined
+  if (d.alunoId && (!aluno || !aluno.ativo)) return 'Responsável não encontrado ou inativo.'
+  if (aluno && !aluno.especialidadeIds.includes(d.especialidadeId))
+    return `${aluno.nome} não atua nesta especialidade.`
+
+  const choca = (x: Atendimento) =>
+    x.id !== opts.ignorarId &&
+    x.data === d.data &&
+    x.status !== 'CA' &&
+    x.status !== 'FA' &&
+    minutos(x.hora) < minutos(d.hora) + dur &&
+    minutos(d.hora) < minutos(x.hora) + x.duracaoMin
+
+  if (aluno) {
+    const c = s.atendimentos.find((x) => x.alunoId === aluno.id && choca(x))
+    if (c) return `Conflito: ${aluno.nome} já tem atendimento às ${c.hora}.`
+  }
+  const cp = s.atendimentos.find((x) => x.pacienteId === d.pacienteId && choca(x))
+  if (cp) return `Conflito: o paciente já tem atendimento às ${cp.hora} neste dia.`
+
+  return { dur, proc, aluno }
+}
+
 export function criarAtendimento(d: NovoAtendimento): boolean {
   const s = getState()
   const ator = usuarioAtual(s)
   if (!pode(ator, 'agenda.criar')) return negar('Seu perfil não pode agendar.')
-  if (!d || !RE_DATA.test(String(d.data)) || !RE_HORA.test(String(d.hora)))
-    return negar('Informe data e horário válidos.')
 
-  // Aluno só agenda retorno da própria especialidade e em seu próprio nome.
-  if (ator.perfil === 'ALUNO') {
-    if (!dentroDoEscopo(ator, d.especialidadeId))
-      return negar('Você só pode agendar na sua especialidade.')
-    d = { ...d, alunoId: ator.id }
-  }
+  // Aluno só agenda (retorno) em seu próprio nome.
+  if (d && ator.perfil === 'ALUNO') d = { ...d, alunoId: ator.id }
 
-  const proc = s.procedimentos.find((p) => p.id === d.procedimentoId)
-  if (proc && proc.especialidadeId !== d.especialidadeId)
-    return negar('O procedimento escolhido pertence a outra especialidade.')
+  const r = validarAgendamento(s, ator, d)
+  if (typeof r === 'string') return negar(r)
 
-  const dur = proc?.duracaoMin ?? 30
-  const aluno = d.alunoId
-
-  if (aluno) {
-    const alunoObj = s.usuarios.find((u) => u.id === aluno)
-    if (alunoObj && !alunoObj.especialidadeIds.includes(d.especialidadeId))
-      return negar(`${alunoObj.nome} não atua nesta especialidade.`)
-  }
-
-  if (aluno) {
-    const conflito = s.atendimentos.find(
-      (x) =>
-        x.alunoId === aluno &&
-        x.data === d.data &&
-        x.status !== 'CA' &&
-        x.status !== 'FA' &&
-        minutos(x.hora) < minutos(d.hora) + dur &&
-        minutos(d.hora) < minutos(x.hora) + x.duracaoMin,
-    )
-    if (conflito) {
-      const nome = s.usuarios.find((u) => u.id === aluno)?.nome ?? 'Profissional'
-      return negar(`Conflito: ${nome} já tem atendimento às ${conflito.hora}.`)
-    }
-  }
-
-  const paciente = s.pacientes.find((p) => p.id === d.pacienteId)
-  if (!paciente) return negar('Paciente não encontrado.')
-
-  const alunoObj = s.usuarios.find((u) => u.id === aluno)
-
+  const id = nextId(s.atendimentos)
   setState((st) => ({
     atendimentos: [
       ...st.atendimentos,
       {
-        id: nextId(st.atendimentos),
+        id,
         pacienteId: d.pacienteId,
         especialidadeId: d.especialidadeId,
-        alunoId: aluno,
-        supervisorId: alunoObj?.supervisorId ?? undefined,
+        alunoId: r.aluno?.id,
+        supervisorId: r.aluno?.supervisorId ?? undefined,
         data: d.data,
         hora: d.hora,
-        duracaoMin: dur,
+        duracaoMin: r.dur,
         status: 'AG',
-        procedimentos: proc ? [proc.nome] : [],
+        procedimentos: r.proc ? [r.proc.nome] : [],
         criadoPorId: ator.id,
         criadoEm: agora(),
       },
     ],
   }))
-  auditar('agenda.criar', 'atendimento', nextId(s.atendimentos), `${d.data} ${d.hora}`)
+  auditar('agenda.criar', 'atendimento', id, `${d.data} ${d.hora}`)
   toast('Atendimento agendado.')
+  return true
+}
+
+/**
+ * Remarca/edita um atendimento ainda "Agendado": data, horário, responsável e
+ * procedimento previsto. Paciente e especialidade não mudam (para isso,
+ * cancele e agende de novo).
+ */
+export function editarAtendimento(
+  id: number,
+  d: { data: string; hora: string; alunoId?: number; procedimentoId?: number; observacoes?: string },
+): boolean {
+  const s = getState()
+  const ator = usuarioAtual(s)
+  const a = s.atendimentos.find((x) => x.id === id)
+  if (!a) return negar('Atendimento não encontrado.')
+  if (a.status !== 'AG') return negar('Só é possível remarcar atendimentos que ainda estão agendados.')
+  if (!podeRemarcar(ator, a)) return negar('Você não pode remarcar este atendimento.')
+  if (!d || typeof d !== 'object') return negar('Dados inválidos.')
+  if (String(d.data) < dataISO()) return negar('Escolha uma data a partir de hoje.')
+
+  // Aluno não troca o responsável: o atendimento continua sendo dele.
+  const alunoId = ator.perfil === 'ALUNO' ? a.alunoId : d.alunoId ? Number(d.alunoId) : undefined
+  const procedimentoId = d.procedimentoId ? Number(d.procedimentoId) : undefined
+  const r = validarAgendamento(
+    s,
+    ator,
+    { pacienteId: a.pacienteId, especialidadeId: a.especialidadeId, alunoId, data: d.data, hora: d.hora, procedimentoId },
+    { ignorarId: a.id, duracaoAtual: a.duracaoMin },
+  )
+  if (typeof r === 'string') return negar(r)
+
+  const obs = typeof d.observacoes === 'string' ? d.observacoes.trim().slice(0, 500) : a.observacoes
+  setState((st) => ({
+    atendimentos: st.atendimentos.map((x) =>
+      x.id !== id
+        ? x
+        : {
+            ...x,
+            data: d.data,
+            hora: d.hora,
+            alunoId: r.aluno?.id,
+            supervisorId: r.aluno?.supervisorId ?? (r.aluno ? x.supervisorId : undefined),
+            duracaoMin: r.dur,
+            procedimentos: r.proc ? [r.proc.nome] : x.procedimentos,
+            observacoes: obs || undefined,
+          },
+    ),
+  }))
+  const mudouData = a.data !== d.data || a.hora !== d.hora
+  auditar(
+    'agenda.remarcar',
+    'atendimento',
+    id,
+    mudouData ? `${a.data} ${a.hora} → ${d.data} ${d.hora}` : 'Dados do agendamento alterados',
+  )
+  const [aa, mm, dd] = d.data.split('-')
+  toast(mudouData ? `Atendimento remarcado para ${dd}/${mm}/${aa} às ${d.hora}.` : 'Agendamento atualizado.')
   return true
 }
 

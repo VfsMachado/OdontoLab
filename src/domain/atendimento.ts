@@ -130,3 +130,12 @@ export function proximaAcao(a: Atendimento): { para: StatusAtendimento; rotulo: 
       return null
   }
 }
+
+/**
+ * Quem pode remarcar/editar um agendamento: só enquanto está "Agendado",
+ * dentro do escopo; o aluno apenas os atendimentos que são dele.
+ */
+export function podeRemarcar(ator: Usuario, a: Atendimento): boolean {
+  if (a.status !== 'AG' || !pode(ator, 'agenda.criar') || !dentroDoEscopo(ator, a.especialidadeId)) return false
+  return ator.perfil !== 'ALUNO' || a.alunoId === ator.id
+}

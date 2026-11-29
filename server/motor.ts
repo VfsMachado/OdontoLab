@@ -22,6 +22,7 @@ export const ACOES = {
   moverStatus: acoes.moverStatus,
   validarAtendimento: acoes.validarAtendimento,
   criarAtendimento: acoes.criarAtendimento,
+  editarAtendimento: acoes.editarAtendimento,
   criarPaciente: acoes.criarPaciente,
   editarPaciente: acoes.editarPaciente,
   editarUsuario: acoes.editarUsuario,

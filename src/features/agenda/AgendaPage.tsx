@@ -2,14 +2,22 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ChevronLeft, ChevronRight, Plus, Stethoscope } from 'lucide-react'
 import { dentroDoEscopo } from '../../domain/perfis'
-import { HOJE } from '../../lib/constants'
+import { HOJE, somarDias } from '../../lib/constants'
 import { usePode, useStore, useUsuario } from '../../lib/store'
 import AcessoNegado from '../../components/AcessoNegado'
 import NovoAtendimentoModal from '../atendimentos/NovoAtendimentoModal'
+import AgendamentoModal from '../atendimentos/AgendamentoModal'
+import { podeRemarcar } from '../../domain/atendimento'
+import type { Atendimento } from '../../domain/types'
 
 const DIAS = ['Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado']
 const HORAS = [8, 9, 10, 11, 12, 13, 14, 15, 16, 17]
-const SEGUNDA_BASE = '2026-11-23T12:00:00' // segunda-feira da semana da demonstração
+/** Segunda-feira da semana atual (no fuso da clínica); no domingo, já mostra a próxima semana. */
+const SEGUNDA_BASE = (() => {
+  const [a, m, d] = HOJE.split('-').map(Number)
+  const diaSemana = new Date(Date.UTC(a, m - 1, d)).getUTCDay() // 0 = domingo
+  return somarDias(HOJE, diaSemana === 0 ? 1 : 1 - diaSemana)
+})()
 
 export default function AgendaPage() {
   const atendimentos = useStore((s) => s.atendimentos)
@@ -22,14 +30,11 @@ export default function AgendaPage() {
   const [semana, setSemana] = useState(0)
   const [filtro, setFiltro] = useState(0)
   const [modal, setModal] = useState<{ data?: string; hora?: string } | null>(null)
+  const [remarcar, setRemarcar] = useState<Atendimento | null>(null)
 
   if (!pode('agenda.ver')) return <AcessoNegado recurso="a agenda" />
 
-  const dias = DIAS.map((_, i) => {
-    const d = new Date(SEGUNDA_BASE)
-    d.setDate(d.getDate() + 7 * semana + i)
-    return d.toISOString().slice(0, 10)
-  })
+  const dias = DIAS.map((_, i) => somarDias(SEGUNDA_BASE, 7 * semana + i))
 
   const visiveis = atendimentos.filter((a) => dentroDoEscopo(usuario, a.especialidadeId))
   const especialidadesOk = especialidades.filter(
@@ -146,8 +151,10 @@ export default function AgendaPage() {
                             className="chip"
                             onClick={(e) => {
                               e.stopPropagation()
-                              navigate(`/pacientes/${a.pacienteId}`)
+                              if (podeRemarcar(usuario, a)) setRemarcar(a)
+                              else navigate(`/pacientes/${a.pacienteId}`)
                             }}
+                            title={podeRemarcar(usuario, a) ? 'Clique para remarcar ou abrir o prontuário' : 'Abrir prontuário'}
                             style={{
                               display: 'block',
                               marginBottom: 4,
@@ -180,6 +187,7 @@ export default function AgendaPage() {
       </p>
 
       {modal && <NovoAtendimentoModal inicial={modal} onClose={() => setModal(null)} />}
+      {remarcar && <AgendamentoModal atendimento={remarcar} onClose={() => setRemarcar(null)} />}
     </>
   )
 }

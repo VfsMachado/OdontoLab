@@ -17,7 +17,7 @@ import {
 } from 'lucide-react'
 import type { Atendimento } from '../../domain/types'
 import type { Acao } from '../../domain/perfis'
-import { STATUS_LABEL, aguardaValidacao } from '../../domain/atendimento'
+import { STATUS_LABEL, aguardaValidacao, podeRemarcar } from '../../domain/atendimento'
 import { pacientesVisiveis, temHistoricoForaDoEscopo } from '../../domain/consultas'
 import { dentroDoEscopo } from '../../domain/perfis'
 import { validarAtendimento } from '../../lib/acoes'
@@ -26,6 +26,7 @@ import { fmtData, idade } from '../../lib/utils'
 import AcessoNegado from '../../components/AcessoNegado'
 import PainelAtendimento from '../atendimentos/PainelAtendimento'
 import PacienteForm from './PacienteForm'
+import AgendamentoModal from '../atendimentos/AgendamentoModal'
 import FinanceiroTab from '../financeiro/FinanceiroTab'
 import OrcamentosTab from '../financeiro/OrcamentosTab'
 import AnexosTab from '../anexos/AnexosTab'
@@ -53,6 +54,7 @@ export default function PacienteDetalhe() {
   const pode = usePode()
   const [aba, setAba] = useState<string>('dados')
   const [editando, setEditando] = useState(false)
+  const [remarcar, setRemarcar] = useState<Atendimento | null>(null)
 
   const paciente = todos.find((p) => p.id === Number(id))
 
@@ -287,7 +289,13 @@ export default function PacienteDetalhe() {
                   <span className="mut" style={{ fontSize: 11 }}>
                     Aluno: {nomeDe(a.alunoId)} · Supervisor: {nomeDe(a.supervisorId)}
                     {aguardaValidacao(a) && ' · aguardando validação'}
+                    {a.status === 'CA' && a.motivoCancelamento && ` · motivo: ${a.motivoCancelamento}`}
                   </span>
+                  {podeRemarcar(usuario, a) && (
+                    <button className="sm" style={{ marginTop: 8 }} onClick={() => setRemarcar(a)}>
+                      <Calendar size={12} /> Remarcar
+                    </button>
+                  )}
                 </div>
               ))}
               {!visiveis.length && (
@@ -299,6 +307,7 @@ export default function PacienteDetalhe() {
       )}
 
       {editando && <PacienteForm paciente={p} onClose={() => setEditando(false)} />}
+      {remarcar && <AgendamentoModal atendimento={remarcar} onClose={() => setRemarcar(null)} />}
 
       {atual === 'odonto' && <OdontogramaTab paciente={p} atendimento={emCurso} />}
       {atual === 'evo' && <EvolucaoTab paciente={p} atendimento={emCurso} />}

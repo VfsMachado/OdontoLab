@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom'
 import { useEffect } from 'react'
 import { X } from 'lucide-react'
 
@@ -19,7 +20,8 @@ export default function Modal({ titulo, subtitulo, largo, onClose, onSubmit, rod
     return () => window.removeEventListener('keydown', esc)
   }, [onClose])
 
-  return (
+  // Portal: a janela fica sempre por cima da página, mesmo aberta dentro de um cartão.
+  return createPortal(
     <div
       className="mdl"
       role="dialog"
@@ -49,7 +51,9 @@ export default function Modal({ titulo, subtitulo, largo, onClose, onSubmit, rod
         <div className="mdl-corpo">{children}</div>
         <div className="mdl-rodape">{rodape}</div>
       </form>
-    </div>
+    </div>,
+    document.body,
+
   )
 }
 

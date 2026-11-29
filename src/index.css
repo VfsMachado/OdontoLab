@@ -1778,3 +1778,33 @@ textarea {
     gap: 16px;
   }
 }
+
+.mdl-link {
+  margin-right: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--ac);
+  text-decoration: none;
+  font-weight: 600;
+}
+
+.campo-com-busca {
+  display: grid;
+  gap: 6px;
+}
+
+.campo-com-busca select[size] {
+  padding: 4px;
+}
+
+.campo-com-busca select[size] option {
+  padding: 6px 8px;
+  border-radius: 6px;
+}
+
+.campo input:disabled {
+  opacity: 0.75;
+  cursor: not-allowed;
+}

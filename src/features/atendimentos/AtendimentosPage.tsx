@@ -18,6 +18,7 @@ import {
   STATUS_LABEL,
   aguardaValidacao,
   pendenciasConclusao,
+  podeRemarcar,
   proximaAcao,
   validarTransicao,
 } from '../../domain/atendimento'
@@ -28,6 +29,7 @@ import { HOJE, STATUS_BORDA } from '../../lib/constants'
 import { usePode, useStore, useUsuario } from '../../lib/store'
 import AcessoNegado from '../../components/AcessoNegado'
 import NovoAtendimentoModal from './NovoAtendimentoModal'
+import AgendamentoModal from './AgendamentoModal'
 
 function Cartao({ a }: { a: Atendimento }) {
   const navigate = useNavigate()
@@ -64,6 +66,7 @@ function Cartao({ a }: { a: Atendimento }) {
       ? pendenciasConclusao({ temEvolucao, temProcedimento: a.procedimentos.length > 0 })
       : []
   const [cancelando, setCancelando] = useState(false)
+  const [remarcando, setRemarcando] = useState(false)
 
   return (
     <div
@@ -124,6 +127,11 @@ function Cartao({ a }: { a: Atendimento }) {
             <ShieldCheck size={12} /> Validar
           </button>
         )}
+        {podeRemarcar(usuario, a) && (
+          <button className="sm" onClick={() => setRemarcando(true)}>
+            <CalendarClock size={12} /> Remarcar
+          </button>
+        )}
         {(a.status === 'AG' || a.status === 'FI') && pode(usuario, 'atendimento.cancelar') && (
           <button className="sm" onClick={() => moverStatus(a.id, 'FA')}>
             Faltou
@@ -135,6 +143,12 @@ function Cartao({ a }: { a: Atendimento }) {
           </button>
         )}
       </div>
+
+      {remarcando && (
+        <div onClick={(e) => e.stopPropagation()}>
+          <AgendamentoModal atendimento={a} onClose={() => setRemarcando(false)} />
+        </div>
+      )}
 
       {cancelando && (
         <div onClick={(e) => e.stopPropagation()}>
@@ -171,6 +185,7 @@ export default function AtendimentosPage() {
   const [view, setView] = useState<'kanban' | 'lista'>('kanban')
   const [tab, setTab] = useState<'all' | StatusAtendimento>('all')
   const [modal, setModal] = useState(false)
+  const [remarcar, setRemarcar] = useState<Atendimento | null>(null)
   const [sobre, setSobre] = useState<StatusAtendimento | null>(null)
 
   if (!pode('agenda.ver')) return <AcessoNegado recurso="os atendimentos" />
@@ -326,13 +341,19 @@ export default function AtendimentosPage() {
                       {aguardaValidacao(a) && <span className="bd warn">Validar</span>}
                     </td>
                     <td>
-                      {prox && executavel ? (
-                        <button className="sm p" onClick={() => moverStatus(a.id, prox.para)}>
-                          {prox.rotulo}
-                        </button>
-                      ) : (
-                        <span className="mut">—</span>
-                      )}
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                        {prox && executavel && (
+                          <button className="sm p" onClick={() => moverStatus(a.id, prox.para)}>
+                            {prox.rotulo}
+                          </button>
+                        )}
+                        {podeRemarcar(usuario, a) && (
+                          <button className="sm" onClick={() => setRemarcar(a)}>
+                            <CalendarClock size={12} /> Remarcar
+                          </button>
+                        )}
+                        {!(prox && executavel) && !podeRemarcar(usuario, a) && <span className="mut">—</span>}
+                      </div>
                     </td>
                   </tr>
                 )
@@ -356,6 +377,7 @@ export default function AtendimentosPage() {
       )}
 
       {modal && <NovoAtendimentoModal onClose={() => setModal(false)} />}
+      {remarcar && <AgendamentoModal atendimento={remarcar} onClose={() => setRemarcar(null)} />}
     </>
   )
 }

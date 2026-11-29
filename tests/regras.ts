@@ -226,5 +226,31 @@ const ag = dadosAtuais().atendimentos.find((x) => x.status === 'AG')!
 ok('cancelar com motivo grava o motivo', executarAcao(2, 'moverStatus', [ag.id, 'CA', 'Paciente remarcou']).ok &&
   dadosAtuais().atendimentos.find((x) => x.id === ag.id)!.motivoCancelamento === 'Paciente remarcou')
 
+// --- remarcar agendamento
+import { podeRemarcar } from '../src/domain/atendimento'
+import { dataISO, somarDias } from '../src/lib/constants'
+iniciarEstado(structuredClone(deslocarDatas(dadosSeed, 0)))
+const amanha = somarDias(dataISO(), 1)
+const agEnd = dadosAtuais().atendimentos.find((x) => x.status === 'AG')!
+const donoAluno = dadosSeed.usuarios.find((u) => u.id === agEnd.alunoId)
+ok('recepção pode remarcar agendado', podeRemarcar(recepcao, agEnd))
+ok('ninguém remarca atendimento em cadeira', !podeRemarcar(admin, { ...agEnd, status: 'EM' }))
+ok('remarcar para o passado é recusado', !executarAcao(2, 'editarAtendimento', [agEnd.id, { data: '2020-01-01', hora: '10:00', alunoId: agEnd.alunoId }]).ok)
+ok('recepção remarca para amanhã', executarAcao(2, 'editarAtendimento', [agEnd.id, { data: amanha, hora: '07:00', alunoId: agEnd.alunoId }]).ok)
+const remarcado = dadosAtuais().atendimentos.find((x) => x.id === agEnd.id)!
+ok('data e hora atualizadas', remarcado.data === amanha && remarcado.hora === '07:00' && remarcado.status === 'AG')
+ok('auditoria registra a remarcação', dadosAtuais().auditoria.some((e) => e.acao === 'agenda.remarcar' && e.entidadeId === agEnd.id))
+// choque de horário com outro atendimento do mesmo responsável
+const outro = dadosAtuais().atendimentos.find((x) => x.id !== agEnd.id && x.alunoId && x.status !== 'CA' && x.status !== 'FA' && x.data >= dataISO())
+if (outro) {
+  const ag2 = dadosAtuais().atendimentos.find((x) => x.status === 'AG' && x.id !== outro.id && x.especialidadeId === outro.especialidadeId)
+  if (ag2) ok('conflito do responsável é recusado', !executarAcao(1, 'editarAtendimento', [ag2.id, { data: outro.data, hora: outro.hora, alunoId: outro.alunoId }]).ok)
+}
+if (donoAluno) {
+  const outroAlunoEsp = dadosSeed.usuarios.find((u) => u.perfil === 'ALUNO' && u.id !== donoAluno.id && u.especialidadeIds.includes(agEnd.especialidadeId))
+  if (outroAlunoEsp) ok('aluno não remarca atendimento de outro aluno', !executarAcao(outroAlunoEsp.id, 'editarAtendimento', [agEnd.id, { data: amanha, hora: '08:00' }]).ok)
+}
+ok('agendar sem paciente é recusado', !executarAcao(2, 'criarAtendimento', [{ pacienteId: 9999, especialidadeId: 1, data: amanha, hora: '09:00' }]).ok)
+
 console.log(`\n${falhas === 0 ? 'TODAS AS VERIFICAÇÕES PASSARAM' : `${falhas} FALHA(S)`}`)
 process.exit(falhas === 0 ? 0 : 1)
