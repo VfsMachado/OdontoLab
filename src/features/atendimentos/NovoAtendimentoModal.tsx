@@ -1,5 +1,5 @@
 import FormModal from '../../components/FormModal'
-import { criarAtendimento } from '../../lib/api'
+import { criarAtendimento } from '../../lib/acoes'
 import { HOJE } from '../../lib/constants'
 import { useStore, useUsuario } from '../../lib/store'
 import { dentroDoEscopo } from '../../domain/perfis'

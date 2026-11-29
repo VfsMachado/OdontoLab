@@ -4,6 +4,29 @@ Rascunho do backend alvo. Espelha `src/domain/contratos.ts` e as ações já imp
 `src/lib/api.ts`. Enquanto não existe servidor, o front usa o adaptador em memória com a
 **mesma semântica**.
 
+## O que já está implementado (v1.1)
+
+O servidor (`server/`) expõe hoje um conjunto enxuto de rotas que reaproveita **as mesmas
+funções de regra** do front (`src/lib/api.ts`):
+
+| Método | Rota | Descrição |
+|---|---|---|
+| GET | `/api/v1/auth/config` | Modo demo e contas de teste (vazio em produção) |
+| POST | `/api/v1/auth/login` | `{ email, senha }` → cookie `odontolab_sessao` + `{ usuario, senhaProvisoria, estado }` |
+| POST | `/api/v1/auth/logout` | Encerra a sessão |
+| GET | `/api/v1/auth/me` | Sessão atual |
+| POST | `/api/v1/auth/senha` | `{ atual, nova }` — troca a própria senha |
+| GET | `/api/v1/estado` | Dados já filtrados para o perfil (ver `src/lib/visibilidade.ts`) |
+| POST | `/api/v1/acoes/:nome` | `{ args: [...] }` — executa uma ação da lista branca de `server/motor.ts` |
+| POST | `/api/v1/anexos` | multipart: `arquivo` + `dados` (JSON) |
+| GET | `/api/v1/anexos/:id/arquivo` | Arquivo, com checagem de escopo e auditoria |
+
+Toda escrita exige o cabeçalho `X-OdontoLab: 1` (proteção CSRF). Ações recusadas pela regra
+respondem `422` com `{ erro, estado }` — o front volta ao estado oficial.
+
+O restante deste documento é o **contrato REST de destino** (rotas por recurso), para quando
+a persistência migrar para PostgreSQL.
+
 ## Convenções
 
 - Base: `/api/v1`. JSON, `snake_case` nos campos de transporte, ISO 8601.

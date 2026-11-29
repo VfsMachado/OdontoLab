@@ -1,9 +1,12 @@
+import { useEffect, useState } from 'react'
 import { NavLink, Navigate, Route, Routes } from 'react-router-dom'
 import {
   CalendarCheck2,
   CalendarDays,
   FileSpreadsheet,
   History,
+  KeyRound,
+  LogOut,
   Moon,
   ShieldCheck,
   Sparkles,
@@ -14,8 +17,11 @@ import {
 import { PERFIL_LABEL, pode } from './domain/perfis'
 import type { Acao } from './domain/perfis'
 import { nomesDasEspecialidades } from './domain/perfis'
-import { trocarUsuario } from './lib/api'
+import { carregarSessao, iniciarSincronizacao, sair } from './lib/servidor'
 import { toggleTheme, useStore, useUsuario } from './lib/store'
+import Logo from './components/Logo'
+import LoginPage from './features/auth/LoginPage'
+import TrocarSenhaModal from './features/auth/TrocarSenhaModal'
 import AgendaPage from './features/agenda/AgendaPage'
 import AtendimentosPage from './features/atendimentos/AtendimentosPage'
 import AuditoriaPage from './features/auditoria/AuditoriaPage'
@@ -36,6 +42,31 @@ const NAV: { to: string; label: string; icon: typeof Users; acao: Acao }[] = [
 ]
 
 export default function App() {
+  const fase = useStore((s) => s.fase)
+
+  useEffect(() => {
+    void carregarSessao()
+    iniciarSincronizacao()
+  }, [])
+
+  if (fase === 'carregando')
+    return (
+      <div className="login-wrap">
+        <span className="mut">Carregando…</span>
+      </div>
+    )
+  if (fase === 'login') return <LoginPage />
+  if (fase === 'trocar-senha')
+    return (
+      <div className="login-wrap">
+        <TrocarSenhaModal obrigatoria />
+      </div>
+    )
+  return <Sistema />
+}
+
+function Sistema() {
+  const [trocandoSenha, setTrocandoSenha] = useState(false)
   const usuario = useUsuario()
   const usuarios = useStore((s) => s.usuarios)
   const especialidades = useStore((s) => s.especialidades)
@@ -43,17 +74,13 @@ export default function App() {
   const theme = useStore((s) => s.theme)
 
   const navegacao = NAV.filter((n) => pode(usuario, n.acao))
-  const ativos = usuarios.filter((u) => u.ativo)
 
   return (
     <>
       <aside className="sidebar">
         <div className="brand">
           <div className="brand-icon">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" className="logo-svg">
-              <path d="M12 2C6.5 2 4 6.5 4 11c0 3.5 1.5 6 3 8 1 1.5 1.5 3 2.5 3s1.5-2 2.5-2 1.5 2 2.5 2 1.5-1.5 2.5-3c1.5-2 3-4.5 3-8 0-4.5-2.5-9-8-9z" />
-              <path d="M9 10a3 3 0 0 0 6 0" />
-            </svg>
+            <Logo />
           </div>
           <div>
             <h1 className="brand-title">OdontoLab</h1>
@@ -117,22 +144,14 @@ export default function App() {
               : ''}
           </div>
 
-          <div className="role-selector-wrap">
-            <select
-              value={usuario.id}
-              onChange={(e) => trocarUsuario(Number(e.target.value))}
-              aria-label="Trocar usuário da demonstração"
-            >
-              {ativos.map((u) => (
-                <option key={u.id} value={u.id}>
-                  {u.nome} · {PERFIL_LABEL[u.perfil]}
-                </option>
-              ))}
-            </select>
+          <div className="session-actions">
+            <button type="button" onClick={() => setTrocandoSenha(true)}>
+              <KeyRound size={14} /> Senha
+            </button>
+            <button type="button" onClick={() => void sair()}>
+              <LogOut size={14} /> Sair
+            </button>
           </div>
-          <span className="mut" style={{ fontSize: 10, display: 'block', marginTop: 6 }}>
-            Seletor de sessão (demo) — no backend vira login autenticado.
-          </span>
         </div>
       </aside>
 
@@ -150,6 +169,8 @@ export default function App() {
           <Route path="*" element={<Navigate to="/atendimentos" replace />} />
         </Routes>
       </main>
+
+      {trocandoSenha && <TrocarSenhaModal onClose={() => setTrocandoSenha(false)} />}
 
       {toast && (
         <div id="toast" role="status">

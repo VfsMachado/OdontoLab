@@ -1,11 +1,11 @@
 import { useState } from 'react'
-import { Plus, ShieldCheck, ShieldOff, UserPlus, Users } from 'lucide-react'
+import { KeyRound, Plus, ShieldCheck, ShieldOff, UserPlus, Users } from 'lucide-react'
 import type { Perfil } from '../../domain/types'
 import { PERFIL_DESCRICAO, PERFIL_LABEL, PERFIS } from '../../domain/perfis'
 import FormModal from '../../components/FormModal'
 import AcessoNegado from '../../components/AcessoNegado'
-import { alternarAtivoUsuario, criarUsuario } from '../../lib/api'
-import { usePode, useStore } from '../../lib/store'
+import { alternarAtivoUsuario, criarUsuario, redefinirSenha, SENHA_MIN } from '../../lib/acoes'
+import { usePode, useStore, useUsuario } from '../../lib/store'
 import { fmtData } from '../../lib/utils'
 
 export default function UsuariosPage() {
@@ -14,6 +14,8 @@ export default function UsuariosPage() {
   const pode = usePode()
   const [filtro, setFiltro] = useState<'all' | Perfil>('all')
   const [modal, setModal] = useState(false)
+  const [senhaDe, setSenhaDe] = useState<number | null>(null)
+  const eu = useUsuario()
 
   if (!pode('usuario.gerenciar')) return <AcessoNegado recurso="a gestão de usuários" />
 
@@ -111,9 +113,16 @@ export default function UsuariosPage() {
                   )}
                 </td>
                 <td>
-                  <button className="sm" onClick={() => alternarAtivoUsuario(u.id)}>
-                    {u.ativo ? 'Desativar' : 'Ativar'}
-                  </button>
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    <button className="sm" onClick={() => alternarAtivoUsuario(u.id)} disabled={u.id === eu.id}>
+                      {u.ativo ? 'Desativar' : 'Ativar'}
+                    </button>
+                    {u.id !== eu.id && (
+                      <button className="sm" onClick={() => setSenhaDe(u.id)} title="Definir senha provisória">
+                        <KeyRound size={12} /> Senha
+                      </button>
+                    )}
+                  </div>
                 </td>
               </tr>
             ))}
@@ -141,7 +150,15 @@ export default function UsuariosPage() {
           onClose={() => setModal(false)}
           campos={[
             { name: 'nome', label: 'Nome completo', required: true },
-            { name: 'email', label: 'E-mail institucional', type: 'email', required: true },
+            { name: 'email', label: 'E-mail institucional (login)', type: 'email', required: true },
+            {
+              name: 'senha',
+              label: 'Senha provisória',
+              type: 'text',
+              required: true,
+              defaultValue: senhaSugerida(),
+              ajuda: `Mín. ${SENHA_MIN} caracteres. Repasse ao usuário — ele será obrigado a trocar no primeiro acesso.`,
+            },
             {
               name: 'perfil',
               label: 'Perfil de acesso',
@@ -171,6 +188,33 @@ export default function UsuariosPage() {
           onSubmit={criarUsuario}
         />
       )}
+
+      {senhaDe !== null && (
+        <FormModal
+          titulo={`Redefinir senha — ${nomeUsuario(senhaDe)}`}
+          submitLabel="Definir senha provisória"
+          onClose={() => setSenhaDe(null)}
+          campos={[
+            {
+              name: 'senha',
+              label: 'Nova senha provisória',
+              type: 'text',
+              required: true,
+              defaultValue: senhaSugerida(),
+              ajuda: 'As sessões abertas deste usuário serão encerradas e ele deverá trocar a senha ao entrar.',
+            },
+          ]}
+          onSubmit={(v) => redefinirSenha(senhaDe, v.senha)}
+        />
+      )}
     </>
   )
+}
+
+/** Sugestão de senha provisória legível (sem 0/O, 1/l). */
+function senhaSugerida(): string {
+  const c = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+  const v = new Uint32Array(10)
+  crypto.getRandomValues(v)
+  return Array.from(v, (n) => c[n % c.length]).join('')
 }

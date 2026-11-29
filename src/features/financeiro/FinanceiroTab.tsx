@@ -1,5 +1,5 @@
 import { AlertTriangle, CheckCircle2, Clock, DollarSign } from 'lucide-react'
-import { pagarParcela } from '../../lib/api'
+import { pagarParcela } from '../../lib/acoes'
 import { HOJE } from '../../lib/constants'
 import { usePode, useStore } from '../../lib/store'
 import type { Paciente } from '../../domain/types'

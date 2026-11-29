@@ -3,7 +3,7 @@ import { FileArchive, Image as ImageIcon, Lock, Paperclip, Upload } from 'lucide
 import type { Atendimento, Paciente, TipoAnexo } from '../../domain/types'
 import { dentroDoEscopo } from '../../domain/perfis'
 import { POLITICAS } from '../../domain/politicas'
-import { anexarArquivo } from '../../lib/api'
+import { anexarArquivo } from '../../lib/acoes'
 import { TIPO_ANEXO_LABEL } from '../../lib/constants'
 import { usePode, useStore, useUsuario } from '../../lib/store'
 import { fmtData } from '../../lib/utils'

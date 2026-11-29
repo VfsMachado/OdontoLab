@@ -10,6 +10,7 @@ import {
   aguardaValidacao,
   validarTransicao,
 } from '../domain/atendimento'
+import { pacientesVisiveis } from '../domain/consultas'
 import { dentroDoEscopo, escopoDe, pode } from '../domain/perfis'
 import { POLITICAS } from '../domain/politicas'
 import type {
@@ -26,21 +27,29 @@ import type {
   TipoDocumento,
   Usuario,
 } from '../domain/types'
-import { HOJE, TIPO_DOCUMENTO_PREFIXO } from './constants'
-import { getState, setState, toast, usuarioAtual } from './store'
-import type { State } from './store'
+import { CONDICOES, FACES, TIPO_DOCUMENTO_PREFIXO, agoraISO, dataISO, somarDias } from './constants'
+import { getState, setState, toast, usuarioAtual } from './estado'
+import type { State } from './estado'
 import { minutos } from './utils'
 
-const nextId = (a: { id: number }[]) => Math.max(0, ...a.map((x) => x.id)) + 1
-const dois = (n: number) => String(n).padStart(2, '0')
+const nextId = (a: { id: number }[]) => a.reduce((m, x) => (x.id > m ? x.id : m), 0) + 1
+const agora = () => agoraISO()
 
-/** Timestamp local coerente com a data fixa da demonstração. */
-function agora(): string {
-  const d = new Date()
-  return `${HOJE}T${dois(d.getHours())}:${dois(d.getMinutes())}`
+const RE_DATA = /^\d{4}-\d{2}-\d{2}$/
+const RE_HORA = /^\d{2}:\d{2}$/
+const RE_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+
+/** Numeração FDI: permanentes 11–48, decíduos 51–85. */
+function dentePermitido(n: number): boolean {
+  if (!Number.isInteger(n)) return false
+  const q = Math.floor(n / 10), d = n % 10
+  return (q >= 1 && q <= 4 && d >= 1 && d <= 8) || (q >= 5 && q <= 8 && d >= 1 && d <= 5)
 }
 
-function auditar(acao: string, entidade: string, entidadeId: number, detalhe?: string) {
+/** Senha mínima exigida em criação/redefinição (o hash é feito no servidor). */
+export const SENHA_MIN = 8
+
+export function auditar(acao: string, entidade: string, entidadeId: number, detalhe?: string) {
   const ator = usuarioAtual()
   setState((st) => ({
     auditoria: [
@@ -75,6 +84,27 @@ export function especialidadeDoContexto(
   return null
 }
 
+/**
+ * Garante que o registro clínico aponta para um paciente que o ator enxerga e,
+ * se houver atendimento, que ele é DESTE paciente. Devolve a mensagem de erro.
+ */
+function vinculoClinicoInvalido(
+  s: State,
+  ator: Usuario,
+  pacienteId: number,
+  atendimentoId?: number,
+): string | null {
+  const paciente = s.pacientes.find((p) => p.id === pacienteId)
+  if (!paciente) return 'Paciente não encontrado.'
+  if (!pacientesVisiveis(ator, [paciente], s.atendimentos).length)
+    return 'Paciente fora da sua especialidade.'
+  if (atendimentoId !== undefined && atendimentoId !== null) {
+    const a = s.atendimentos.find((x) => x.id === atendimentoId)
+    if (!a || a.pacienteId !== pacienteId) return 'Atendimento não pertence a este paciente.'
+  }
+  return null
+}
+
 /** Atendimento em cadeira do usuário logado (para vincular registros clínicos). */
 export function atendimentoEmCursoDo(
   s: State,
@@ -87,14 +117,6 @@ export function atendimentoEmCursoDo(
       a.status === 'EM' &&
       (a.alunoId === ator.id || a.supervisorId === ator.id),
   )
-}
-
-// ---------------------------------------------------------------------------
-// Sessão (demo)
-// ---------------------------------------------------------------------------
-
-export function trocarUsuario(usuarioId: number) {
-  setState(() => ({ sessao: { usuarioId } }))
 }
 
 // ---------------------------------------------------------------------------
@@ -214,6 +236,8 @@ export function criarAtendimento(d: NovoAtendimento): boolean {
   const s = getState()
   const ator = usuarioAtual(s)
   if (!pode(ator, 'agenda.criar')) return negar('Seu perfil não pode agendar.')
+  if (!d || !RE_DATA.test(String(d.data)) || !RE_HORA.test(String(d.hora)))
+    return negar('Informe data e horário válidos.')
 
   // Aluno só agenda retorno da própria especialidade e em seu próprio nome.
   if (ator.perfil === 'ALUNO') {
@@ -288,7 +312,7 @@ export function criarPaciente(v: Record<string, string>): boolean {
   const s = getState()
   const ator = usuarioAtual(s)
   if (!pode(ator, 'paciente.criar')) return negar('Seu perfil não pode cadastrar pacientes.')
-  if (!v.nome?.trim()) return negar('Informe o nome do paciente.')
+  if (!v || typeof v.nome !== 'string' || !v.nome.trim()) return negar('Informe o nome do paciente.')
 
   const id = nextId(s.pacientes)
   setState((st) => ({
@@ -323,7 +347,14 @@ export function criarUsuario(v: Record<string, string>): boolean {
   const s = getState()
   const ator = usuarioAtual(s)
   if (!pode(ator, 'usuario.gerenciar')) return negar('Somente o administrador gerencia usuários.')
-  if (!v.nome?.trim() || !v.email?.trim()) return negar('Nome e e-mail são obrigatórios.')
+  if (!v || typeof v.nome !== 'string' || typeof v.email !== 'string' || !v.nome.trim() || !v.email.trim())
+    return negar('Nome e e-mail são obrigatórios.')
+  const email = v.email.trim().toLowerCase()
+  if (!RE_EMAIL.test(email)) return negar('E-mail inválido.')
+  if (s.usuarios.some((u) => u.email.toLowerCase() === email))
+    return negar('Já existe um usuário com este e-mail.')
+  if (typeof v.senha !== 'string' || v.senha.length < SENHA_MIN)
+    return negar(`A senha inicial precisa de ao menos ${SENHA_MIN} caracteres.`)
 
   const perfil = (v.perfil || 'ALUNO') as Perfil
   const especialidadeIds = (v.especialidades || '')
@@ -341,7 +372,7 @@ export function criarUsuario(v: Record<string, string>): boolean {
       {
         id,
         nome: v.nome.trim(),
-        email: v.email.trim(),
+        email,
         perfil,
         ativo: true,
         cro: v.cro || undefined,
@@ -354,7 +385,24 @@ export function criarUsuario(v: Record<string, string>): boolean {
     ],
   }))
   auditar('usuario.criar', 'usuario', id, `${perfil}: ${v.nome}`)
-  toast('Usuário criado.')
+  toast('Usuário criado. No primeiro acesso ele deverá trocar a senha.')
+  return true
+}
+
+/**
+ * Admin define uma nova senha provisória para outro usuário. A regra (quem
+ * pode, tamanho mínimo, auditoria) fica aqui; o hash é gravado pelo servidor.
+ */
+export function redefinirSenha(usuarioId: number, senha: string): boolean {
+  const s = getState()
+  const ator = usuarioAtual(s)
+  if (!pode(ator, 'usuario.gerenciar')) return negar('Somente o administrador redefine senhas.')
+  const u = s.usuarios.find((x) => x.id === usuarioId)
+  if (!u) return negar('Usuário não encontrado.')
+  if (typeof senha !== 'string' || senha.length < SENHA_MIN)
+    return negar(`A senha provisória precisa de ao menos ${SENHA_MIN} caracteres.`)
+  auditar('usuario.senha', 'usuario', usuarioId, 'Senha redefinida pelo administrador')
+  toast(`Senha de ${u.nome} redefinida. Ela deverá ser trocada no próximo acesso.`)
   return true
 }
 
@@ -379,7 +427,8 @@ export function criarEspecialidade(v: Record<string, string>): boolean {
   const s = getState()
   const ator = usuarioAtual(s)
   if (!pode(ator, 'especialidade.gerenciar')) return negar('Somente o administrador gerencia especialidades.')
-  if (!v.nome?.trim() || !v.sigla?.trim()) return negar('Informe nome e sigla.')
+  if (!v || typeof v.nome !== 'string' || typeof v.sigla !== 'string' || !v.nome.trim() || !v.sigla.trim())
+    return negar('Informe nome e sigla.')
 
   const id = nextId(s.especialidades)
   setState((st) => ({
@@ -406,6 +455,9 @@ export function criarProcedimento(v: Record<string, string>): boolean {
   const s = getState()
   const ator = usuarioAtual(s)
   if (!pode(ator, 'procedimento.gerenciar')) return negar('Somente o administrador gerencia procedimentos.')
+  if (!v || typeof v.nome !== 'string' || !v.nome.trim()) return negar('Informe o nome do procedimento.')
+  const espId = Number(v.especialidadeId)
+  if (!s.especialidades.some((e) => e.id === espId)) return negar('Escolha uma especialidade válida.')
 
   const id = nextId(s.procedimentos)
   setState((st) => ({
@@ -413,9 +465,9 @@ export function criarProcedimento(v: Record<string, string>): boolean {
       ...st.procedimentos,
       {
         id,
-        nome: v.nome,
+        nome: v.nome.trim(),
         codigo: v.codigo || '—',
-        especialidadeId: Number(v.especialidadeId) || 1,
+        especialidadeId: espId,
         valor: Number(v.valor) || 0,
         duracaoMin: Number(v.duracaoMin) || 30,
         ativo: true,
@@ -441,8 +493,12 @@ export function registrarCondicao(
   const s = getState()
   const ator = usuarioAtual(s)
   if (!pode(ator, 'clinica.editar')) return negar('Seu perfil não edita prontuário.')
+  if (!CONDICOES[condicao] || !FACES.includes(face)) return negar('Condição ou face inválida.')
+  if (!dentePermitido(dente)) return negar('Número de dente inválido (FDI).')
 
   const atendimentoId = opts?.atendimentoId
+  const invalido = vinculoClinicoInvalido(s, ator, pacienteId, atendimentoId)
+  if (invalido) return negar(invalido)
   const especialidadeId = especialidadeDoContexto(s, ator, atendimentoId, opts?.especialidadeId)
   if (!especialidadeId) return negar('Selecione o atendimento antes de registrar no odontograma.')
   if (!dentroDoEscopo(ator, especialidadeId))
@@ -483,7 +539,9 @@ export function salvarEvolucao(
   const s = getState()
   const ator = usuarioAtual(s)
   if (!pode(ator, 'clinica.editar')) return negar('Seu perfil não edita prontuário.')
-  if (!texto.trim()) return negar('Escreva a evolução antes de salvar.')
+  if (typeof texto !== 'string' || !texto.trim()) return negar('Escreva a evolução antes de salvar.')
+  const invalido = vinculoClinicoInvalido(s, ator, pacienteId, atendimentoId)
+  if (invalido) return negar(invalido)
 
   const esp = especialidadeDoContexto(s, ator, atendimentoId, especialidadeId)
   if (!esp) return negar('Selecione o atendimento antes de salvar a evolução.')
@@ -530,16 +588,28 @@ export function validarEvolucao(id: number): boolean {
 // Anexos
 // ---------------------------------------------------------------------------
 
+/** Metadados do arquivo — o binário é tratado pelo cliente/servidor. */
+export interface ArquivoInfo {
+  name: string
+  size: number
+  type: string
+}
+
 export function anexarArquivo(d: {
   pacienteId: number
   atendimentoId?: number
   tipo: TipoAnexo
-  file: File
+  file: ArquivoInfo
   descricao?: string
+  /** URL para exibir o arquivo (blob local no navegador; rota protegida no servidor). */
+  url?: string
 }): boolean {
   const s = getState()
   const ator = usuarioAtual(s)
   if (!pode(ator, 'anexo.enviar')) return negar('Seu perfil não pode anexar arquivos.')
+  const invalido = vinculoClinicoInvalido(s, ator, d.pacienteId, d.atendimentoId)
+  if (invalido) return negar(invalido)
+  if (!['TOMOGRAFIA', 'RADIOGRAFIA', 'FOTO', 'DOCUMENTO'].includes(d.tipo)) return negar('Tipo de anexo inválido.')
 
   const esp = especialidadeDoContexto(s, ator, d.atendimentoId)
   if (!esp) return negar('Abra um atendimento para anexar o arquivo.')
@@ -561,7 +631,7 @@ export function anexarArquivo(d: {
         nome: d.file.name,
         mime: d.file.type,
         tamanhoBytes: d.file.size,
-        url: URL.createObjectURL(d.file),
+        url: d.url ?? '',
         enviadoPorId: ator.id,
         enviadoEm: agora(),
         descricao: d.descricao,
@@ -589,7 +659,16 @@ export function emitirDocumento(d: {
   const s = getState()
   const ator = usuarioAtual(s)
   if (!pode(ator, 'documento.emitir')) return null
-  if (!d.titulo.trim() || !d.conteudo.trim()) {
+  if (!TIPO_DOCUMENTO_PREFIXO[d?.tipo]) {
+    toast('Tipo de documento inválido.')
+    return null
+  }
+  const invalido = vinculoClinicoInvalido(s, ator, d.pacienteId, d.atendimentoId)
+  if (invalido) {
+    toast(invalido)
+    return null
+  }
+  if (typeof d?.titulo !== 'string' || typeof d.conteudo !== 'string' || !d.titulo.trim() || !d.conteudo.trim()) {
     toast('Preencha título e conteúdo do documento.')
     return null
   }
@@ -604,7 +683,7 @@ export function emitirDocumento(d: {
     return null
   }
 
-  const ano = HOJE.slice(0, 4)
+  const ano = dataISO().slice(0, 4)
   const prefixo = TIPO_DOCUMENTO_PREFIXO[d.tipo]
   const seq = s.documentos.filter((x) => x.numero.startsWith(prefixo)).length + 1
   const numero = `${prefixo}-${ano}-${String(seq).padStart(4, '0')}`
@@ -656,6 +735,8 @@ export function criarOrcamento(pacienteId: number, procedimentoId: number, qtd: 
   if (!pode(ator, 'financeiro.operar')) return negar('Seu perfil não opera o financeiro.')
   const proc = s.procedimentos.find((p) => p.id === procedimentoId)
   if (!proc) return negar('Procedimento não encontrado.')
+  if (!s.pacientes.some((p) => p.id === pacienteId)) return negar('Paciente não encontrado.')
+  if (!Number.isInteger(qtd) || qtd < 1 || qtd > 99) return negar('Quantidade inválida.')
 
   const id = nextId(s.orcamentos)
   setState((st) => ({
@@ -684,6 +765,9 @@ export function decidirOrcamento(id: number, status: 'Aprovado' | 'Recusado'): b
   if (!pode(ator, 'financeiro.operar')) return negar('Seu perfil não opera o financeiro.')
   const o = s.orcamentos.find((x) => x.id === id)
   if (!o) return negar('Orçamento não encontrado.')
+  if (o.status !== 'Pendente') return negar('Este orçamento já foi decidido.')
+  if (status !== 'Aprovado' && status !== 'Recusado') return negar('Decisão inválida.')
+  const hoje = dataISO()
 
   setState((st) => {
     const base = nextId(st.parcelas)
@@ -697,7 +781,7 @@ export function decidirOrcamento(id: number, status: 'Aprovado' | 'Recusado'): b
             numero: n,
             total: 2,
             valor: Number((o.valor / 2).toFixed(2)),
-            vencimento: n === 1 ? '2026-12-28' : '2027-01-28',
+            vencimento: somarDias(hoje, 30 * n),
             pago: false,
           }))
         : []
@@ -715,8 +799,11 @@ export function pagarParcela(id: number): boolean {
   const s = getState()
   const ator = usuarioAtual(s)
   if (!pode(ator, 'financeiro.operar')) return negar('Seu perfil não opera o financeiro.')
+  const parcela = s.parcelas.find((p) => p.id === id)
+  if (!parcela) return negar('Parcela não encontrada.')
+  if (parcela.pago) return negar('Esta parcela já está paga.')
   setState((st) => ({
-    parcelas: st.parcelas.map((p) => (p.id === id ? { ...p, pago: true, pagoEm: HOJE } : p)),
+    parcelas: st.parcelas.map((p) => (p.id === id ? { ...p, pago: true, pagoEm: dataISO() } : p)),
   }))
   auditar('financeiro.baixa', 'parcela', id)
   toast('Pagamento registrado.')

@@ -1,10 +1,31 @@
 import type { Condicao, Face, TipoAnexo, TipoDocumento } from '../domain/types'
 
+const dois = (n: number) => String(n).padStart(2, '0')
+
+/** Data local `AAAA-MM-DD` (hora da clínica). */
+export function dataISO(d: Date = new Date()): string {
+  return `${d.getFullYear()}-${dois(d.getMonth() + 1)}-${dois(d.getDate())}`
+}
+
+/** Timestamp local `AAAA-MM-DDTHH:mm`. */
+export function agoraISO(d: Date = new Date()): string {
+  return `${dataISO(d)}T${dois(d.getHours())}:${dois(d.getMinutes())}`
+}
+
+/** Soma dias a uma data `AAAA-MM-DD`. */
+export function somarDias(data: string, dias: number): string {
+  const [a, m, d] = data.split('-').map(Number)
+  return dataISO(new Date(a, m - 1, d + dias))
+}
+
 /**
- * Data fixa da demonstração — todos os dados de exemplo giram em torno dela.
- * Quando houver backend, trocar por `new Date()` (ou remover).
+ * Hoje (data real). Lido uma vez no carregamento da tela; o servidor usa
+ * `dataISO()`/`agoraISO()` diretamente para nunca ficar com a data velha.
  */
-export const HOJE = '2026-11-28'
+export const HOJE = dataISO()
+
+/** Data em torno da qual o seed de demonstração foi escrito (o servidor desloca para hoje). */
+export const DATA_BASE_SEED = '2026-11-28'
 
 /** Condição → [rótulo, cor] (cores são preocupação da UI, não do domínio). */
 export const CONDICOES: Record<Condicao, [string, string]> = {

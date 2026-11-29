@@ -1,0 +1,15 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "types": ["node"],
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "isolatedModules": true,
+    "resolveJsonModule": true
+  },
+  "include": ["server", "src/domain", "src/lib/api.ts", "src/lib/estado.ts", "src/lib/visibilidade.ts", "src/lib/seed.ts", "src/lib/constants.ts", "src/lib/utils.ts"]
+}

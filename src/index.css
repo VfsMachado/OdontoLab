@@ -1024,3 +1024,180 @@ textarea {
     grid-template-columns: 1fr;
   }
 }
+
+
+/* ==========================================================================
+   Sessão: login, troca de senha e ações do usuário
+   ========================================================================== */
+.session-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.session-actions button {
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.3);
+  color: #cfe6e4;
+  border-color: var(--side-border);
+  padding: 6px 8px;
+  font-size: 12px;
+}
+
+.session-actions button:hover {
+  background: var(--side-hover);
+  border-color: var(--ac);
+}
+
+.login-wrap {
+  flex: 1;
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background:
+    radial-gradient(1200px 600px at 15% 0%, var(--ac-light), transparent 60%),
+    radial-gradient(900px 500px at 100% 100%, var(--info-bg), transparent 55%),
+    var(--bg);
+}
+
+.login-theme {
+  position: fixed;
+  top: 18px;
+  right: 18px;
+  padding: 8px;
+  border-radius: 999px;
+}
+
+.login-card {
+  width: min(420px, 100%);
+  background: var(--card);
+  border: 1px solid var(--bd);
+  border-radius: 20px;
+  padding: 32px 28px;
+  display: grid;
+  gap: 16px;
+  box-shadow: var(--shadow-lg);
+  animation: scaleUp 0.2s ease-out;
+}
+
+.login-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.login-brand h1 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.login-brand span {
+  color: var(--mut);
+  font-size: 12px;
+}
+
+.login-title {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.login-field {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-secondary);
+}
+
+.login-field input {
+  width: 100%;
+  padding: 10px 12px;
+  font-size: 14px;
+}
+
+.login-pass {
+  position: relative;
+}
+
+.login-pass input {
+  padding-right: 42px;
+}
+
+.login-eye {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  border: none;
+  background: transparent;
+  padding: 6px 8px;
+  color: var(--mut);
+}
+
+.login-eye:hover {
+  background: transparent;
+  color: var(--ink);
+}
+
+.login-submit {
+  justify-content: center;
+  padding: 11px 16px;
+  font-size: 14.5px;
+}
+
+.login-submit:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  transform: none;
+}
+
+.login-alert {
+  background: var(--bad-bg);
+  color: var(--bad);
+  border: 1px solid color-mix(in srgb, var(--bad) 35%, transparent);
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.login-demo {
+  border-top: 1px dashed var(--bd);
+  padding-top: 12px;
+  font-size: 12.5px;
+}
+
+.login-demo summary {
+  cursor: pointer;
+  color: var(--ink-secondary);
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.login-demo code {
+  background: var(--col);
+  padding: 1px 6px;
+  border-radius: 6px;
+}
+
+.login-demo-list {
+  display: grid;
+  gap: 6px;
+  margin-top: 10px;
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.login-demo-list button {
+  justify-content: space-between;
+  width: 100%;
+  text-align: left;
+}

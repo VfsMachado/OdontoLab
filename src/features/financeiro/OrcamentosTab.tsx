@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Check, FileText, Plus, X } from 'lucide-react'
 import FormModal from '../../components/FormModal'
-import { criarOrcamento, decidirOrcamento } from '../../lib/api'
+import { criarOrcamento, decidirOrcamento } from '../../lib/acoes'
 import { usePode, useStore } from '../../lib/store'
 import type { Paciente } from '../../domain/types'
 import { brl } from '../../lib/utils'

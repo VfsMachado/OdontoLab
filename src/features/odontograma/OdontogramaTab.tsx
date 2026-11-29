@@ -9,7 +9,7 @@ import {
 import type { Atendimento, Condicao, Paciente } from '../../domain/types'
 import { dentroDoEscopo } from '../../domain/perfis'
 import { CONDICOES, FACES } from '../../lib/constants'
-import { registrarCondicao } from '../../lib/api'
+import { registrarCondicao } from '../../lib/acoes'
 import { usePode, useStore, useUsuario } from '../../lib/store'
 import { fmtData } from '../../lib/utils'
 

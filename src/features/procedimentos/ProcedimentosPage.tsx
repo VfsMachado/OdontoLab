@@ -3,7 +3,7 @@ import { Clock, FileSpreadsheet, Plus } from 'lucide-react'
 import FormModal from '../../components/FormModal'
 import AcessoNegado from '../../components/AcessoNegado'
 import { POLITICAS } from '../../domain/politicas'
-import { criarProcedimento } from '../../lib/api'
+import { criarProcedimento } from '../../lib/acoes'
 import { usePode, useStore, useUsuario } from '../../lib/store'
 import { brl } from '../../lib/utils'
 

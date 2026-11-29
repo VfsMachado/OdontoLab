@@ -6,6 +6,11 @@ import { pacientesVisiveis, temHistoricoForaDoEscopo } from '../src/domain/consu
 import { dentroDoEscopo, escopoDe, pode } from '../src/domain/perfis'
 import type { Atendimento, Usuario } from '../src/domain/types'
 import * as seed from '../src/lib/seed'
+import { dadosVazios } from '../src/lib/estado'
+import type { Dados } from '../src/lib/estado'
+import { dadosVisiveis } from '../src/lib/visibilidade'
+import { executarAcao, iniciarEstado, dadosAtuais } from '../server/motor'
+import { deslocarDatas } from '../server/datas'
 
 let falhas = 0
 function ok(nome: string, cond: boolean) {
@@ -136,6 +141,48 @@ ok(
     seed.atendimentos.filter((x) => x.status === 'EM' && x.alunoId).map((x) => x.alunoId),
   ).size === seed.atendimentos.filter((x) => x.status === 'EM' && x.alunoId).length,
 )
+
+// --- o que o servidor envia a cada perfil (corte antes de sair do servidor)
+const dadosSeed = (() => {
+  const d = dadosVazios() as unknown as Record<string, unknown>
+  for (const k of Object.keys(d)) d[k] = structuredClone((seed as unknown as Record<string, unknown>)[k])
+  return d as unknown as Dados
+})()
+const vTiago = dadosVisiveis(alunoTiago, dadosSeed)
+const vRecep = dadosVisiveis(recepcao, dadosSeed)
+ok('aluno não recebe financeiro', vTiago.parcelas.length === 0 && vTiago.orcamentos.length === 0)
+ok('aluno não recebe auditoria', vTiago.auditoria.length === 0)
+ok('aluno só recebe evolução da sua especialidade', vTiago.evolucoes.every((e) => e.especialidadeId === 2))
+ok('aluno não recebe paciente fora do escopo', !vTiago.pacientes.some((p) => p.nome === 'Lúcia Ferreira'))
+ok(
+  'atendimento de outra especialidade chega sem conteúdo clínico',
+  vTiago.atendimentos
+    .filter((x) => x.especialidadeId !== 2)
+    .every((x) => x.procedimentos.length === 0 && !x.alunoId && !x.observacoes),
+)
+ok('aluno não recebe valores de procedimento', vTiago.procedimentos.every((p) => p.valor === 0))
+ok('recepção não recebe prontuário', vRecep.evolucoes.length === 0 && vRecep.registros.length === 0 && vRecep.anexos.length === 0)
+ok('recepção recebe financeiro', vRecep.parcelas.length > 0)
+
+// --- motor do servidor: o ator vem da sessão, não do cliente
+iniciarEstado(structuredClone(dadosSeed))
+const total = dadosAtuais().pacientes.length
+ok('aluno NÃO cria paciente via servidor', !executarAcao(7, 'criarPaciente', [{ nome: 'X' }]).ok)
+ok('recepção cria paciente via servidor', executarAcao(2, 'criarPaciente', [{ nome: 'Novo' }]).ok)
+ok('paciente gravado no estado do servidor', dadosAtuais().pacientes.length === total + 1)
+ok('argumento inválido não derruba o servidor', !executarAcao(1, 'criarPaciente', [null]).ok)
+ok('aluno NÃO escreve evolução em paciente de outra especialidade', !executarAcao(7, 'salvarEvolucao', [3, 'texto']).ok)
+ok('criar usuário exige senha', !executarAcao(1, 'criarUsuario', [{ nome: 'A', email: 'a@b.com', perfil: 'RECEPCAO' }]).ok)
+ok(
+  'e-mail duplicado é recusado',
+  !executarAcao(1, 'criarUsuario', [{ nome: 'A', email: 'ADMIN@odontolab.edu.br', perfil: 'RECEPCAO', senha: '12345678' }]).ok,
+)
+ok('aluno NÃO redefine senha', !executarAcao(7, 'redefinirSenha', [1, '12345678']).ok)
+
+// --- seed trazido para a data de hoje
+const movido = deslocarDatas({ d: '2026-11-28', t: '2026-11-28T09:30', n: 'PRESC-2026-0001' }, 3)
+ok('desloca data e timestamp', movido.d === '2026-12-01' && movido.t === '2026-12-01T09:30')
+ok('não mexe em texto que não é data', movido.n === 'PRESC-2026-0001')
 
 console.log(`\n${falhas === 0 ? 'TODAS AS VERIFICAÇÕES PASSARAM' : `${falhas} FALHA(S)`}`)
 process.exit(falhas === 0 ? 0 : 1)

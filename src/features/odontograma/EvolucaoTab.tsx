@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { FileEdit, History, Send, ShieldCheck } from 'lucide-react'
 import type { Atendimento, Paciente } from '../../domain/types'
 import { dentroDoEscopo } from '../../domain/perfis'
-import { salvarEvolucao, validarEvolucao } from '../../lib/api'
+import { salvarEvolucao, validarEvolucao } from '../../lib/acoes'
 import { usePode, useStore, useUsuario } from '../../lib/store'
 import { fmtData } from '../../lib/utils'
 

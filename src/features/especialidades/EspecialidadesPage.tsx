@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Plus, Stethoscope } from 'lucide-react'
 import FormModal from '../../components/FormModal'
 import AcessoNegado from '../../components/AcessoNegado'
-import { alternarEspecialidadeAtiva, criarEspecialidade } from '../../lib/api'
+import { alternarEspecialidadeAtiva, criarEspecialidade } from '../../lib/acoes'
 import { usePode, useStore } from '../../lib/store'
 
 export default function EspecialidadesPage() {

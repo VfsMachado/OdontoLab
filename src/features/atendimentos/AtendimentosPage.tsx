@@ -15,7 +15,7 @@ import {
 import type { Atendimento, StatusAtendimento } from '../../domain/types'
 import { COLUNAS, STATUS_LABEL, aguardaValidacao, proximaAcao, validarTransicao } from '../../domain/atendimento'
 import { dentroDoEscopo, pode } from '../../domain/perfis'
-import { moverStatus, validarAtendimento } from '../../lib/api'
+import { moverStatus, validarAtendimento } from '../../lib/acoes'
 import { HOJE, STATUS_BORDA } from '../../lib/constants'
 import { usePode, useStore, useUsuario } from '../../lib/store'
 import AcessoNegado from '../../components/AcessoNegado'

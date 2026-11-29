@@ -8,10 +8,9 @@
 Sistema web para **clínica-escola de Odontologia**: o paciente é atendido por alunos, sob
 supervisão de professores, e cada aluno só enxerga a fatia da sua **especialidade**.
 
-> **Estado do projeto:** a *estrutura de domínio* está concluída e validada
-> (`typecheck` + `build` verdes). A persistência ainda é em memória — o próximo passo é o
-> backend, cujo contrato já está desenhado em [`docs/API.md`](docs/API.md) e
-> [`docs/modelo-dados.sql`](docs/modelo-dados.sql).
+> **Estado do projeto:** sistema funcional com **login real** e **servidor Node.js**.
+> Os dados ficam gravados no servidor (arquivo local em `data/`), cada perfil só recebe
+> o que pode ver e as regras de negócio rodam no servidor como autoridade final.
 
 ---
 
@@ -65,9 +64,22 @@ Agendado ──check-in (recepção)──► Fila de espera ──aluno puxa─
 
 ---
 
+## 🔐 Login e segurança
+
+- **E-mail + senha** com hash **bcrypt**; sessão **JWT em cookie httpOnly** (`SameSite=Strict`,
+  8 h, renovada com o uso). O JavaScript da página nunca vê o token.
+- **Senha provisória**: usuário criado (ou com senha redefinida) pelo admin é obrigado a
+  trocar a senha no primeiro acesso — até lá o servidor não entrega nenhum dado.
+- **Desativar usuário** ou **trocar senha** derruba as sessões abertas na hora.
+- **Limite de tentativas**: 5 erros por conta (e 30 por IP) bloqueiam por 15 minutos.
+- **Proteção CSRF** (cabeçalho obrigatório em toda escrita) e cabeçalhos de segurança.
+- **Auditoria** de login, falhas de senha, logout, troca/redefinição de senha e acesso a anexos.
+- **Corte por perfil no servidor**: aluno não recebe financeiro, valores, auditoria nem
+  prontuário de outra especialidade — nem pelo DevTools.
+
 ## 🔑 Acessos de demonstração
 
-Não há login ainda: use o **seletor de sessão** no rodapé da barra lateral.
+Senha de todas as contas: **`odontolab`** (a tela de login lista as contas para clicar).
 
 | Usuário | Perfil | Especialidades |
 |---|---|---|
@@ -99,16 +111,55 @@ aviso de "atendimento em outra especialidade".
 
 ## 🚀 Como executar
 
+Requisito: **Node.js 20 ou superior**.
+
 ```bash
 npm install
-npm run dev        # http://localhost:5173
-npm run typecheck  # tipos
-npm test           # regras de domínio (permissões, escopo, fluxo, integridade do seed)
-npm run build      # build de produção
+npm run dev        # API (porta 3333) + tela (http://localhost:5173)
 ```
 
-Deploy: o workflow `.github/workflows/deploy.yml` publica em GitHub Pages a cada push na
-`main` (build estático com `base: './'`).
+Uso no dia a dia (uma porta só, sem Vite):
+
+```bash
+npm run build      # compila a tela em dist/
+npm start          # http://localhost:3333
+```
+
+Outros comandos:
+
+```bash
+npm test           # regras de domínio + corte por perfil + motor do servidor
+npm run typecheck  # tipos do front e do servidor
+npm run db:reset   # apaga data/ e recria o banco de demonstração
+```
+
+Na primeira execução o servidor cria `data/odontolab.json` com os dados de demonstração
+**trazidos para a data de hoje**. Para começar com o sistema **limpo** (só especialidades,
+procedimentos e um administrador com senha provisória exibida no terminal):
+
+```powershell
+# PowerShell
+$env:ODONTOLAB_SEED="vazio"; npm run db:reset
+```
+
+### Configuração (variáveis de ambiente, todas opcionais)
+
+| Variável | Padrão | Para quê |
+|---|---|---|
+| `PORT` | `3333` | Porta do servidor |
+| `HOST` | `127.0.0.1` | Use `0.0.0.0` para acessar de outros PCs da clínica |
+| `ODONTOLAB_SEED` | `demo` | `vazio` = sem dados de exemplo |
+| `ODONTOLAB_SENHA_DEMO` | `odontolab` | Senha das contas de demonstração |
+| `ODONTOLAB_JWT_SECRET` | gerado em `data/segredo.key` | Segredo das sessões |
+| `ODONTOLAB_HTTPS` | — | `1` quando estiver atrás de HTTPS (cookie `Secure`) |
+| `ODONTOLAB_DADOS` | `data` | Pasta dos dados e anexos |
+
+> ⚠️ A pasta `data/` contém dados de pacientes e hashes de senha: está no `.gitignore` e
+> **não deve ir para o GitHub**. Faça backup copiando a pasta inteira.
+
+Deploy: o GitHub Pages só hospeda arquivos estáticos, então a versão publicada lá mostra a
+tela de login mas não tem servidor para autenticar. Para uso real, rode `npm start` em um
+computador da clínica (ou em um serviço com Node, como Render/Railway).
 
 ---
 
@@ -124,15 +175,27 @@ src/
 │   ├── politicas.ts        # decisões abertas do cliente
 │   └── contratos.ts        # interface-alvo do repositório
 ├── lib/
-│   ├── api.ts              # ações: autorização + regra + auditoria
-│   ├── store.ts            # estado, sessão e hooks de permissão
-│   ├── seed.ts             # dados de demonstração
+│   ├── api.ts              # regras das ações: autorização + escopo + auditoria (front E servidor)
+│   ├── acoes.ts            # o que as telas chamam: regra local + envio ao servidor
+│   ├── servidor.ts         # cliente HTTP: login, sessão, fila de ações, sincronização
+│   ├── estado.ts           # estado puro (sem React) compartilhado com o servidor
+│   ├── visibilidade.ts     # o que cada perfil recebe do servidor
+│   ├── store.ts            # hooks React e tema
+│   ├── seed.ts             # dados de demonstração (usados só pelo servidor)
 │   ├── constants.ts        # rótulos e cores
 │   └── utils.ts            # formatadores
-├── features/               # uma pasta por módulo (atendimentos, agenda, pacientes, …)
-├── components/             # FormModal, AcessoNegado
-├── App.tsx                 # navegação por permissão + seletor de sessão
+├── features/               # uma pasta por módulo (auth, atendimentos, agenda, pacientes, …)
+├── components/             # FormModal, AcessoNegado, Logo
+├── App.tsx                 # login → troca de senha → sistema com navegação por permissão
 └── index.css               # design system
+server/
+├── index.ts                # Express: rotas de sessão, ações, anexos e front compilado
+├── auth.ts                 # cookie JWT, CSRF, limite de tentativas
+├── motor.ts                # executa as ações de api.ts com o ator da sessão
+├── banco.ts                # persistência JSON atômica + credenciais (bcrypt)
+├── datas.ts                # traz o seed para a data de hoje
+├── config.ts               # variáveis de ambiente
+└── reset.ts                # npm run db:reset
 docs/
 ├── DOMINIO.md              # regras, perfis, decisões abertas, LGPD
 ├── modelo-dados.sql        # DDL Postgres + RLS
@@ -155,8 +218,12 @@ anexo (DICOM).
 
 ## 🗺️ Roadmap
 
-- [ ] Backend (NestJS/Prisma ou Supabase) implementando `docs/API.md`
-- [ ] Autenticação real (JWT) e RLS por especialidade no banco
+- [x] Backend Node.js + Express reaproveitando as regras do domínio
+- [x] Autenticação real (bcrypt + JWT em cookie httpOnly), senha provisória e auditoria de acesso
+- [x] Corte de dados por perfil/especialidade no servidor
+- [x] Anexos gravados no servidor com acesso controlado e auditado
+- [ ] Trocar o arquivo JSON por PostgreSQL (`docs/modelo-dados.sql`) com RLS
+- [ ] Edição de paciente, cancelamento com motivo e "esqueci minha senha" por e-mail
 - [ ] Storage privado para anexos com URL assinada e log de acesso
 - [ ] Geração de PDF no servidor (prescrição, atestado, relatório)
 - [ ] Assinatura digital do professor (ICP-Brasil)
