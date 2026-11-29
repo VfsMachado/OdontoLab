@@ -967,22 +967,211 @@ textarea {
   box-shadow: var(--shadow-md);
 }
 
+/* ---------- Folha de documento clínico (pré-visualização e impressão) ---------- */
+#area-impressao {
+  display: none;
+}
+
+.folha-previa {
+  background: #e9eef0;
+  border-radius: 12px;
+  padding: 16px;
+  overflow: auto;
+}
+
+.folha {
+  position: relative;
+  background: #fff;
+  color: #10181b;
+  font-family: "Plus Jakarta Sans", system-ui, sans-serif;
+  font-size: 12.5px;
+  line-height: 1.55;
+  padding: 28px 30px 20px;
+  border-radius: 6px;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.18);
+  overflow: hidden;
+}
+
+.folha-marca {
+  position: absolute;
+  top: 46%;
+  left: 50%;
+  transform: translate(-50%, -50%) rotate(-24deg);
+  font-size: 30px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: rgba(225, 29, 72, 0.12);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.folha-cab {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 12px;
+  padding-bottom: 12px;
+  border-bottom: 2px solid #0d9488;
+}
+
+.folha-logo {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  background: #0d9488;
+  color: #fff;
+  display: grid;
+  place-items: center;
+}
+
+.folha-logo svg {
+  width: 22px;
+  height: 22px;
+}
+
+.folha-inst {
+  font-weight: 800;
+  font-size: 14px;
+  color: #0b3b3a;
+}
+
+.folha-sub {
+  font-size: 11px;
+  color: #4b6164;
+}
+
+.folha-num {
+  text-align: right;
+  font-size: 10.5px;
+  color: #4b6164;
+  display: grid;
+}
+
+.folha-num b {
+  font-family: ui-monospace, monospace;
+  font-size: 12px;
+  color: #10181b;
+}
+
+.folha-titulo {
+  font-size: 17px;
+  font-weight: 800;
+  margin: 18px 0 10px;
+  color: #10181b;
+}
+
+.folha-paciente {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 6px 16px;
+  margin: 0 0 16px;
+  padding: 10px 12px;
+  background: #f3f7f7;
+  border-radius: 8px;
+}
+
+.folha-paciente dt {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #5b7275;
+}
+
+.folha-paciente dd {
+  margin: 0;
+  font-weight: 700;
+}
+
+.folha-conteudo {
+  white-space: pre-line;
+  font-size: 13px;
+  line-height: 1.8;
+  min-height: 140px;
+}
+
+.folha-data {
+  margin: 22px 0 0;
+  text-align: right;
+  color: #34484b;
+}
+
+.folha-assinaturas {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 32px;
+  margin-top: 46px;
+  text-align: center;
+}
+
+.folha-assinaturas .linha {
+  border-top: 1px solid #10181b;
+  margin-bottom: 6px;
+}
+
+.folha-assinaturas b {
+  display: block;
+  font-size: 12px;
+}
+
+.folha-assinaturas span {
+  font-size: 10.5px;
+  color: #4b6164;
+}
+
+.folha-rodape {
+  margin: 26px 0 0;
+  padding-top: 8px;
+  border-top: 1px solid #dfe7e8;
+  font-size: 9.5px;
+  color: #6b7f82;
+  text-align: center;
+}
+
+@page {
+  size: A4;
+  margin: 16mm 14mm;
+}
+
 @media print {
+  /* Impressão de documento: só a folha sai no papel. */
+  body.imprimindo-documento > *:not(#area-impressao) {
+    display: none !important;
+  }
+
+  html,
+  body.imprimindo-documento {
+    background: #fff !important;
+  }
+
+  body.imprimindo-documento #area-impressao {
+    display: block;
+  }
+
+  body.imprimindo-documento .folha {
+    box-shadow: none;
+    border-radius: 0;
+    padding: 0;
+  }
+
+  body.imprimindo-documento .folha-marca,
+  body.imprimindo-documento .folha-cab,
+  body.imprimindo-documento .folha-logo,
+  body.imprimindo-documento .folha-paciente {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  /* Impressão do prontuário (botão da ficha): esconde a navegação. */
   .sidebar,
-  .top,
+  .top button,
   .tabs,
-  .aviso,
+  .acts,
   #toast {
     display: none !important;
   }
 
   .main-content {
     padding: 0;
-  }
-
-  .doc-paper {
-    border: 0;
-    box-shadow: none;
   }
 }
 
@@ -1200,4 +1389,392 @@ textarea {
   justify-content: space-between;
   width: 100%;
   text-align: left;
+}
+
+/* ==========================================================================
+   Formulários de cadastro (Modal / Campo / Secao)
+   ========================================================================== */
+.mdl form.largo {
+  width: min(760px, 100%);
+  padding: 0;
+  gap: 0;
+}
+
+.mdl form.largo .mdl-cab,
+.mdl form.largo .mdl-corpo,
+.mdl form.largo .mdl-rodape {
+  padding-left: 24px;
+  padding-right: 24px;
+}
+
+.mdl-cab {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  padding-top: 20px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--bd);
+}
+
+.mdl-cab h3 {
+  margin: 0;
+  font-size: 18px;
+}
+
+.mdl-cab .mut {
+  font-size: 12px;
+}
+
+.mdl-fechar {
+  background: transparent;
+  border: none;
+  padding: 4px;
+  color: var(--mut);
+}
+
+.mdl-corpo {
+  padding-top: 6px;
+  padding-bottom: 6px;
+  overflow-y: auto;
+  display: grid;
+  gap: 4px;
+}
+
+.mdl-rodape {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 14px;
+  padding-bottom: 18px;
+  border-top: 1px solid var(--bd);
+  background: var(--card);
+  position: sticky;
+  bottom: 0;
+}
+
+.form-secao {
+  border: 0;
+  margin: 0;
+  padding: 14px 0 6px;
+  min-width: 0;
+}
+
+.form-secao + .form-secao {
+  border-top: 1px dashed var(--bd);
+}
+
+.form-secao legend {
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ac);
+  padding: 0;
+  margin-bottom: 10px;
+  float: left;
+  width: 100%;
+}
+
+.form-grid {
+  clear: both;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 16px;
+}
+
+.span-2 {
+  grid-column: 1 / -1;
+}
+
+.mdl .campo {
+  display: grid;
+  gap: 5px;
+  align-content: start;
+  color: var(--ink-secondary);
+}
+
+.campo-rotulo {
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.campo-rotulo em {
+  color: var(--bad);
+  font-style: normal;
+}
+
+.campo input,
+.campo select,
+.campo textarea {
+  width: 100%;
+}
+
+.campo.com-erro input,
+.campo.com-erro select,
+.campo.com-erro textarea {
+  border-color: var(--bad);
+}
+
+.campo-erro {
+  font-size: 11.5px;
+  color: var(--bad);
+  font-weight: 600;
+}
+
+.campo-ajuda {
+  font-size: 11.5px;
+  color: var(--mut);
+}
+
+.campo-com-botao {
+  display: flex;
+  gap: 8px;
+}
+
+.campo-com-botao input {
+  flex: 1;
+  font-family: ui-monospace, monospace;
+  letter-spacing: 0.04em;
+}
+
+.chips-check {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.chip-check {
+  display: inline-flex !important;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border: 1px solid var(--bd);
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink-secondary);
+  cursor: pointer;
+  user-select: none;
+  transition: all 0.12s ease;
+}
+
+.chip-check input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.chip-check:hover {
+  border-color: var(--ac);
+}
+
+.chip-check.on {
+  background: var(--ac-light);
+  border-color: var(--ac);
+  color: var(--ink);
+}
+
+.chip-check:has(input:focus-visible) {
+  box-shadow: 0 0 0 3px rgba(20, 184, 166, 0.3);
+}
+
+.perfis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.perfil-opcao {
+  display: grid !important;
+  gap: 4px !important;
+  padding: 10px 12px;
+  border: 1px solid var(--bd);
+  border-radius: 12px;
+  cursor: pointer;
+  transition: all 0.12s ease;
+}
+
+.perfil-opcao input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.perfil-opcao b {
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.perfil-opcao span {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--mut);
+  line-height: 1.35;
+}
+
+.perfil-opcao:hover {
+  border-color: var(--ac);
+}
+
+.perfil-opcao.on {
+  border-color: var(--ac);
+  background: var(--ac-light);
+  box-shadow: inset 0 0 0 1px var(--ac);
+}
+
+.perfil-opcao.off {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+@media (max-width: 640px) {
+  .form-grid,
+  .perfis {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ==========================================================================
+   Painel do atendimento em cadeira
+   ========================================================================== */
+.painel-atendimento {
+  border: 1px solid var(--info);
+  background: var(--info-bg);
+  border-radius: 14px;
+  margin-bottom: 18px;
+  overflow: hidden;
+}
+
+.painel-cab {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  color: var(--info);
+}
+
+.painel-cab b {
+  display: block;
+  color: var(--ink);
+}
+
+.painel-cab .mut {
+  font-size: 12px;
+}
+
+.painel-corpo {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr;
+  gap: 12px;
+  padding: 0 16px 12px;
+}
+
+.painel-item {
+  background: var(--card);
+  border: 1px solid var(--bd);
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+
+.painel-titulo {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 700;
+  font-size: 13px;
+}
+
+.ok-ic {
+  color: var(--ok);
+}
+
+.pend-ic {
+  color: var(--warn);
+}
+
+.painel-add {
+  display: flex;
+  gap: 8px;
+}
+
+.painel-add select {
+  flex: 1;
+  min-width: 0;
+}
+
+.chip-acao {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.chip-acao button {
+  border: 0;
+  background: transparent;
+  padding: 0 2px;
+  color: var(--mut);
+}
+
+.chip-acao button:hover {
+  color: var(--bad);
+  background: transparent;
+}
+
+.painel-rodape {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  background: var(--card);
+  border-top: 1px solid var(--bd);
+  flex-wrap: wrap;
+}
+
+.painel-rodape button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
+}
+
+@media (max-width: 768px) {
+  .painel-corpo {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Pré-visualização estreita (coluna lateral): reorganiza o cabeçalho da folha */
+.folha-previa {
+  container-type: inline-size;
+}
+
+@container (max-width: 560px) {
+  .folha {
+    padding: 20px 18px 14px;
+    font-size: 12px;
+  }
+  .folha-cab {
+    grid-template-columns: auto 1fr;
+  }
+  .folha-num {
+    grid-column: 1 / -1;
+    display: flex;
+    gap: 8px;
+    align-items: baseline;
+    text-align: left;
+  }
+  .folha-titulo {
+    font-size: 15px;
+  }
+  .folha-paciente {
+    grid-template-columns: 1fr 1fr;
+  }
+  .folha-marca {
+    font-size: 20px;
+  }
+  .folha-assinaturas {
+    gap: 16px;
+  }
 }

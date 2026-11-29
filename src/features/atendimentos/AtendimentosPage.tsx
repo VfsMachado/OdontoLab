@@ -13,7 +13,15 @@ import {
   Users,
 } from 'lucide-react'
 import type { Atendimento, StatusAtendimento } from '../../domain/types'
-import { COLUNAS, STATUS_LABEL, aguardaValidacao, proximaAcao, validarTransicao } from '../../domain/atendimento'
+import {
+  COLUNAS,
+  STATUS_LABEL,
+  aguardaValidacao,
+  pendenciasConclusao,
+  proximaAcao,
+  validarTransicao,
+} from '../../domain/atendimento'
+import FormModal from '../../components/FormModal'
 import { dentroDoEscopo, pode } from '../../domain/perfis'
 import { moverStatus, validarAtendimento } from '../../lib/acoes'
 import { HOJE, STATUS_BORDA } from '../../lib/constants'
@@ -40,14 +48,22 @@ function Cartao({ a }: { a: Atendimento }) {
     (x) => x.id !== a.id && x.status === 'EM' && (x.alunoId === usuario.id || x.supervisorId === usuario.id),
   )
 
-  const podeProx = prox
+  const resProx = prox
     ? validarTransicao(a, prox.para, {
         ator: usuario,
         temEvolucao,
         temProcedimento: a.procedimentos.length > 0,
         atorOcupado,
-      }).ok
-    : false
+      })
+    : null
+  const podeProx = !!resProx?.ok
+  // Em cadeira e envolvido, mas ainda faltam requisitos: mostra o que falta em vez de esconder o botão.
+  const envolvido = a.alunoId === usuario.id || a.supervisorId === usuario.id || usuario.perfil === 'ADMIN'
+  const faltaParaConcluir =
+    a.status === 'EM' && envolvido && pode(usuario, 'atendimento.concluir')
+      ? pendenciasConclusao({ temEvolucao, temProcedimento: a.procedimentos.length > 0 })
+      : []
+  const [cancelando, setCancelando] = useState(false)
 
   return (
     <div
@@ -94,23 +110,52 @@ function Cartao({ a }: { a: Atendimento }) {
             {prox.rotulo}
           </button>
         )}
+        {prox?.para === 'CO' && !podeProx && faltaParaConcluir.length > 0 && (
+          <button
+            className="sm"
+            title="Abrir o prontuário para registrar"
+            onClick={() => navigate(`/pacientes/${a.pacienteId}`)}
+          >
+            Falta: {faltaParaConcluir.join(' e ')}
+          </button>
+        )}
         {pendente && pode(usuario, 'clinica.validar') && (
           <button className="sm" onClick={() => validarAtendimento(a.id)}>
             <ShieldCheck size={12} /> Validar
           </button>
         )}
-        {a.status === 'AG' && pode(usuario, 'atendimento.cancelar') && (
+        {(a.status === 'AG' || a.status === 'FI') && pode(usuario, 'atendimento.cancelar') && (
           <button className="sm" onClick={() => moverStatus(a.id, 'FA')}>
             Faltou
           </button>
         )}
-        {(a.status === 'AG' || a.status === 'FI' || a.status === 'EM') &&
-          pode(usuario, 'atendimento.cancelar') && (
-            <button className="sm dg" onClick={() => moverStatus(a.id, 'CA')}>
-              Cancelar
-            </button>
-          )}
+        {(a.status === 'AG' || a.status === 'FI') && pode(usuario, 'atendimento.cancelar') && (
+          <button className="sm dg" onClick={() => setCancelando(true)}>
+            Cancelar
+          </button>
+        )}
       </div>
+
+      {cancelando && (
+        <div onClick={(e) => e.stopPropagation()}>
+          <FormModal
+            titulo={`Cancelar atendimento — ${paciente?.nome ?? ''}`}
+            submitLabel="Confirmar cancelamento"
+            onClose={() => setCancelando(false)}
+            campos={[
+              {
+                name: 'motivo',
+                label: 'Motivo do cancelamento',
+                type: 'textarea',
+                rows: 3,
+                required: true,
+                placeholder: 'Ex.: paciente remarcou por telefone',
+              },
+            ]}
+            onSubmit={(v) => moverStatus(a.id, 'CA', v.motivo)}
+          />
+        </div>
+      )}
     </div>
   )
 }

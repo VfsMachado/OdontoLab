@@ -8,6 +8,7 @@ import {
   ClipboardList,
   FileText,
   HeartPulse,
+  Pencil,
   Image as ImageIcon,
   Pill,
   Printer,
@@ -23,6 +24,8 @@ import { validarAtendimento } from '../../lib/acoes'
 import { usePode, useStore, useUsuario } from '../../lib/store'
 import { fmtData, idade } from '../../lib/utils'
 import AcessoNegado from '../../components/AcessoNegado'
+import PainelAtendimento from '../atendimentos/PainelAtendimento'
+import PacienteForm from './PacienteForm'
 import FinanceiroTab from '../financeiro/FinanceiroTab'
 import OrcamentosTab from '../financeiro/OrcamentosTab'
 import AnexosTab from '../anexos/AnexosTab'
@@ -49,6 +52,7 @@ export default function PacienteDetalhe() {
   const usuario = useUsuario()
   const pode = usePode()
   const [aba, setAba] = useState<string>('dados')
+  const [editando, setEditando] = useState(false)
 
   const paciente = todos.find((p) => p.id === Number(id))
 
@@ -72,9 +76,12 @@ export default function PacienteDetalhe() {
     .filter((a) => a.pacienteId === paciente.id && dentroDoEscopo(usuario, a.especialidadeId))
     .sort((a, b) => `${b.data}${b.hora}`.localeCompare(`${a.data}${a.hora}`))
 
-  const emCurso = visiveis.find(
-    (a) => a.status === 'EM' && (a.alunoId === usuario.id || a.supervisorId === usuario.id),
-  )
+  // Atendimento em cadeira: o do próprio usuário; professor/admin enxergam o da especialidade.
+  const emCurso =
+    visiveis.find((a) => a.status === 'EM' && (a.alunoId === usuario.id || a.supervisorId === usuario.id)) ??
+    (usuario.perfil === 'PROFESSOR' || usuario.perfil === 'ADMIN'
+      ? visiveis.find((a) => a.status === 'EM')
+      : undefined)
   const pendentes = visiveis.filter(aguardaValidacao)
   const foraDoEscopo = temHistoricoForaDoEscopo(usuario, paciente.id, atendimentos)
 
@@ -118,20 +125,20 @@ export default function PacienteDetalhe() {
           <span className="mut">CPF: {p.cpf} · Tel: {p.telefone}</span>
         </div>
 
-        <button className="sm" onClick={() => window.print()} title="Imprimir ficha clínica">
-          <Printer size={14} /> Imprimir Prontuário
-        </button>
+        <div style={{ display: 'flex', gap: 8 }}>
+          {pode('paciente.editar') && (
+            <button className="sm" onClick={() => setEditando(true)}>
+              <Pencil size={14} /> Editar cadastro
+            </button>
+          )}
+          <button className="sm" onClick={() => window.print()} title="Imprimir ficha clínica">
+            <Printer size={14} /> Imprimir Prontuário
+          </button>
+        </div>
       </div>
 
-      {emCurso && (
-        <div className="aviso info">
-          <ClipboardList size={16} />
-          <span>
-            <b>Atendimento em curso</b> — {nomeDe(emCurso.alunoId)} ·{' '}
-            {especialidades.find((e) => e.id === emCurso.especialidadeId)?.nome}. Registros clínicos
-            ficam vinculados a este atendimento.
-          </span>
-        </div>
+      {emCurso && pode('clinica.ver') && (
+        <PainelAtendimento atendimento={emCurso} onIrParaEvolucao={() => setAba('evo')} />
       )}
 
       {pendentes.length > 0 && (
@@ -290,6 +297,8 @@ export default function PacienteDetalhe() {
           </div>
         </div>
       )}
+
+      {editando && <PacienteForm paciente={p} onClose={() => setEditando(false)} />}
 
       {atual === 'odonto' && <OdontogramaTab paciente={p} atendimento={emCurso} />}
       {atual === 'evo' && <EvolucaoTab paciente={p} atendimento={emCurso} />}

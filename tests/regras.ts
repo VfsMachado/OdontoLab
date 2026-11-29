@@ -168,7 +168,7 @@ ok('recepção recebe financeiro', vRecep.parcelas.length > 0)
 iniciarEstado(structuredClone(dadosSeed))
 const total = dadosAtuais().pacientes.length
 ok('aluno NÃO cria paciente via servidor', !executarAcao(7, 'criarPaciente', [{ nome: 'X' }]).ok)
-ok('recepção cria paciente via servidor', executarAcao(2, 'criarPaciente', [{ nome: 'Novo' }]).ok)
+ok('recepção cria paciente via servidor', executarAcao(2, 'criarPaciente', [{ nome: 'Novo Paciente', nascimento: '1985-03-02', telefone: '71988887777' }]).ok)
 ok('paciente gravado no estado do servidor', dadosAtuais().pacientes.length === total + 1)
 ok('argumento inválido não derruba o servidor', !executarAcao(1, 'criarPaciente', [null]).ok)
 ok('aluno NÃO escreve evolução em paciente de outra especialidade', !executarAcao(7, 'salvarEvolucao', [3, 'texto']).ok)
@@ -183,6 +183,48 @@ ok('aluno NÃO redefine senha', !executarAcao(7, 'redefinirSenha', [1, '12345678
 const movido = deslocarDatas({ d: '2026-11-28', t: '2026-11-28T09:30', n: 'PRESC-2026-0001' }, 3)
 ok('desloca data e timestamp', movido.d === '2026-12-01' && movido.t === '2026-12-01T09:30')
 ok('não mexe em texto que não é data', movido.n === 'PRESC-2026-0001')
+
+// --- validação de cadastros
+import { cpfValido, formatarTelefone, idadeEm } from '../src/domain/validacao'
+ok('CPF válido aceito', cpfValido('529.982.247-25'))
+ok('CPF com dígito errado recusado', !cpfValido('529.982.247-26'))
+ok('CPF repetido (111…) recusado', !cpfValido('111.111.111-11'))
+ok('telefone formatado', formatarTelefone('71988887777') === '(71) 98888-7777')
+ok('idade conta aniversário', idadeEm('2010-12-01', '2026-11-29') === 15 && idadeEm('2010-11-29', '2026-11-29') === 16)
+
+iniciarEstado(structuredClone(dadosSeed))
+const basePac = { nome: 'Ana Teste', nascimento: '1990-05-10', telefone: '71988887777' }
+ok('paciente sem telefone recusado', !executarAcao(2, 'criarPaciente', [{ ...basePac, telefone: '' }]).ok)
+ok('paciente com CPF inválido recusado', !executarAcao(2, 'criarPaciente', [{ ...basePac, cpf: '123.456.789-00' }]).ok)
+ok('menor sem responsável recusado', !executarAcao(2, 'criarPaciente', [{ ...basePac, nascimento: '2015-01-01' }]).ok)
+ok('nascimento no futuro recusado', !executarAcao(2, 'criarPaciente', [{ ...basePac, nascimento: '2999-01-01' }]).ok)
+ok('paciente válido com anamnese', executarAcao(2, 'criarPaciente', [{ ...basePac, cpf: '52998224725', anamnese: 'hipertenso,gestante' }]).ok)
+const novoPac = dadosAtuais().pacientes.find((p) => p.nome === 'Ana Teste')!
+ok('CPF e anamnese normalizados', novoPac.cpf === '529.982.247-25' && !!novoPac.anamnese?.hipertenso && !novoPac.anamnese?.diabetico)
+ok('CPF duplicado recusado', !executarAcao(2, 'criarPaciente', [{ ...basePac, nome: 'Outra', cpf: '529.982.247-25' }]).ok)
+ok('recepção edita paciente', executarAcao(2, 'editarPaciente', [novoPac.id, { ...basePac, nome: 'Ana Teste Silva', cpf: '529.982.247-25' }]).ok)
+ok('aluno NÃO edita paciente', !executarAcao(7, 'editarPaciente', [novoPac.id, { ...basePac }]).ok)
+const baseUser = { nome: 'Novo Aluno', email: 'novo@x.com', perfil: 'ALUNO', especialidades: '2', senha: '12345678' }
+ok('aluno sem supervisor recusado', !executarAcao(1, 'criarUsuario', [baseUser]).ok)
+ok('supervisor de outra especialidade recusado', !executarAcao(1, 'criarUsuario', [{ ...baseUser, supervisorId: '3' }]).ok)
+ok('aluno com supervisor da especialidade', executarAcao(1, 'criarUsuario', [{ ...baseUser, supervisorId: '4' }]).ok)
+ok('admin não troca o próprio perfil', !executarAcao(1, 'editarUsuario', [1, { nome: 'Coordenação OdontoLab', email: 'admin@odontolab.edu.br', perfil: 'RECEPCAO' }]).ok)
+
+// --- conclusão do atendimento
+const emCadeira = dadosAtuais().atendimentos.find((x) => x.status === 'EM' && x.alunoId)!
+const outroAluno = dadosSeed.usuarios.find(
+  (u) => u.perfil === 'ALUNO' && u.ativo && u.id !== emCadeira.alunoId && u.especialidadeIds.includes(emCadeira.especialidadeId),
+)
+const procDaEsp = dadosSeed.procedimentos.find((p) => p.especialidadeId === emCadeira.especialidadeId)!
+const procOutraEsp = dadosSeed.procedimentos.find((p) => p.especialidadeId !== emCadeira.especialidadeId)!
+ok('procedimento de outra especialidade recusado', !executarAcao(emCadeira.alunoId!, 'registrarProcedimento', [emCadeira.id, procOutraEsp.id]).ok)
+ok('aluno responsável registra procedimento', executarAcao(emCadeira.alunoId!, 'registrarProcedimento', [emCadeira.id, procDaEsp.id]).ok)
+ok('procedimento entrou no atendimento', dadosAtuais().atendimentos.find((x) => x.id === emCadeira.id)!.procedimentos.includes(procDaEsp.nome))
+if (outroAluno) ok('outro aluno NÃO conclui', !executarAcao(outroAluno.id, 'moverStatus', [emCadeira.id, 'CO']).ok)
+ok('cancelar sem motivo é recusado', !executarAcao(2, 'moverStatus', [dadosAtuais().atendimentos.find((x) => x.status === 'AG')!.id, 'CA']).ok)
+const ag = dadosAtuais().atendimentos.find((x) => x.status === 'AG')!
+ok('cancelar com motivo grava o motivo', executarAcao(2, 'moverStatus', [ag.id, 'CA', 'Paciente remarcou']).ok &&
+  dadosAtuais().atendimentos.find((x) => x.id === ag.id)!.motivoCancelamento === 'Paciente remarcou')
 
 console.log(`\n${falhas === 0 ? 'TODAS AS VERIFICAÇÕES PASSARAM' : `${falhas} FALHA(S)`}`)
 process.exit(falhas === 0 ? 0 : 1)

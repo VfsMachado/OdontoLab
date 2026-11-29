@@ -1,9 +1,8 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { AlertCircle, Plus, Search, Users } from 'lucide-react'
-import FormModal from '../../components/FormModal'
 import AcessoNegado from '../../components/AcessoNegado'
-import { criarPaciente } from '../../lib/acoes'
+import PacienteForm from './PacienteForm'
 import { usePode, useStore, useUsuario } from '../../lib/store'
 import { idade } from '../../lib/utils'
 import { pacientesVisiveis } from '../../domain/consultas'
@@ -163,27 +162,7 @@ export default function PacientesPage() {
         </table>
       </div>
 
-      {modal && (
-        <FormModal
-          titulo="Novo Paciente"
-          onClose={() => setModal(false)}
-          campos={[
-            { name: 'nome', label: 'Nome completo', required: true },
-            { name: 'cpf', label: 'CPF', placeholder: '000.000.000-00' },
-            { name: 'rg', label: 'RG' },
-            { name: 'nascimento', label: 'Data de Nascimento', type: 'date', required: true },
-            { name: 'sexo', label: 'Sexo', opcoes: ['Feminino', 'Masculino', 'Outro'] },
-            { name: 'telefone', label: 'Telefone Principal', placeholder: '(00) 00000-0000' },
-            { name: 'whatsapp', label: 'WhatsApp' },
-            { name: 'cep', label: 'CEP', placeholder: '00000-000' },
-            { name: 'endereco', label: 'Endereço Completo' },
-            { name: 'responsavel', label: 'Responsável legal (obrigatório se menor de 18 anos)' },
-            { name: 'alergias', label: 'Alergias conhecidas (ex: Penicilina, Látex)' },
-            { name: 'observacoes', label: 'Histórico médico relevante / Comorbidades' },
-          ]}
-          onSubmit={criarPaciente}
-        />
-      )}
+      {modal && <PacienteForm onClose={() => setModal(false)} />}
     </>
   )
 }

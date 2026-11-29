@@ -11,14 +11,27 @@ import {
   validarTransicao,
 } from '../domain/atendimento'
 import { pacientesVisiveis } from '../domain/consultas'
-import { dentroDoEscopo, escopoDe, pode } from '../domain/perfis'
+import { PERFIS, dentroDoEscopo, escopoDe, pode } from '../domain/perfis'
+import {
+  RE_EMAIL,
+  cpfValido,
+  dataValida,
+  formatarCep,
+  formatarCpf,
+  formatarTelefone,
+  idadeEm,
+  soDigitos,
+  telefoneValido,
+} from '../domain/validacao'
 import { POLITICAS } from '../domain/politicas'
 import type {
+  Anamnese,
   Anexo,
   Atendimento,
   Documento,
   Especialidade,
   Face,
+  Paciente,
   Perfil,
   Procedimento,
   RegistroOdonto,
@@ -37,7 +50,6 @@ const agora = () => agoraISO()
 
 const RE_DATA = /^\d{4}-\d{2}-\d{2}$/
 const RE_HORA = /^\d{2}:\d{2}$/
-const RE_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 /** Numeração FDI: permanentes 11–48, decíduos 51–85. */
 function dentePermitido(n: number): boolean {
@@ -123,12 +135,14 @@ export function atendimentoEmCursoDo(
 // Fluxo de atendimento
 // ---------------------------------------------------------------------------
 
-export function moverStatus(id: number, para: StatusAtendimento): boolean {
+export function moverStatus(id: number, para: StatusAtendimento, motivo?: string): boolean {
   const s = getState()
   const ator = usuarioAtual(s)
   const a = s.atendimentos.find((x) => x.id === id)
   if (!a) return negar('Atendimento não encontrado.')
   if (a.status === para) return true
+  const motivoLimpo = typeof motivo === 'string' ? motivo.trim().slice(0, 300) : ''
+  if (para === 'CA' && motivoLimpo.length < 3) return negar('Informe o motivo do cancelamento.')
 
   const temEvolucao = s.evolucoes.some((e) => e.atendimentoId === a.id)
   const temProcedimento = a.procedimentos.length > 0
@@ -166,11 +180,12 @@ export function moverStatus(id: number, para: StatusAtendimento): boolean {
             supervisorId,
             iniciadoEm: para === 'EM' ? agora() : x.iniciadoEm,
             concluidoEm: para === 'CO' ? agora() : para === 'EM' ? undefined : x.concluidoEm,
+            motivoCancelamento: para === 'CA' ? motivoLimpo : x.motivoCancelamento,
           },
     ),
   }))
 
-  auditar('atendimento.status', 'atendimento', id, `${a.status} → ${para}`)
+  auditar('atendimento.status', 'atendimento', id, `${a.status} → ${para}${para === 'CA' ? ` (${motivoLimpo})` : ''}`)
   if (para === 'CO' && r.pendenteValidacao) {
     toast('Atendimento concluído. Aguardando validação do professor supervisor.')
   } else {
@@ -305,87 +320,254 @@ export function criarAtendimento(d: NovoAtendimento): boolean {
 }
 
 // ---------------------------------------------------------------------------
+// Procedimentos realizados no atendimento (necessários para concluir)
+// ---------------------------------------------------------------------------
+
+function atendimentoEditavel(s: State, ator: Usuario, atendimentoId: number): Atendimento | string {
+  if (!pode(ator, 'clinica.editar')) return 'Seu perfil não edita prontuário.'
+  const a = s.atendimentos.find((x) => x.id === atendimentoId)
+  if (!a) return 'Atendimento não encontrado.'
+  if (!dentroDoEscopo(ator, a.especialidadeId)) return 'Atendimento fora da sua especialidade.'
+  if (a.status !== 'EM') return 'Procedimentos só podem ser registrados com o paciente em atendimento.'
+  if (ator.perfil === 'ALUNO' && a.alunoId !== undefined && a.alunoId !== ator.id)
+    return 'Somente o aluno responsável registra procedimentos neste atendimento.'
+  return a
+}
+
+export function registrarProcedimento(atendimentoId: number, procedimentoId: number): boolean {
+  const s = getState()
+  const ator = usuarioAtual(s)
+  const a = atendimentoEditavel(s, ator, atendimentoId)
+  if (typeof a === 'string') return negar(a)
+  const proc = s.procedimentos.find((p) => p.id === procedimentoId && p.ativo)
+  if (!proc) return negar('Procedimento não encontrado.')
+  if (proc.especialidadeId !== a.especialidadeId)
+    return negar('Este procedimento é de outra especialidade.')
+  if (a.procedimentos.length >= 20) return negar('Limite de procedimentos por atendimento atingido.')
+
+  setState((st) => ({
+    atendimentos: st.atendimentos.map((x) =>
+      x.id === a.id ? { ...x, procedimentos: [...x.procedimentos, proc.nome] } : x,
+    ),
+  }))
+  auditar('atendimento.procedimento', 'atendimento', a.id, `+ ${proc.nome}`)
+  toast(`Procedimento registrado: ${proc.nome}.`)
+  return true
+}
+
+export function removerProcedimento(atendimentoId: number, indice: number): boolean {
+  const s = getState()
+  const ator = usuarioAtual(s)
+  const a = atendimentoEditavel(s, ator, atendimentoId)
+  if (typeof a === 'string') return negar(a)
+  const nome = a.procedimentos[indice]
+  if (!Number.isInteger(indice) || nome === undefined) return negar('Procedimento não encontrado.')
+
+  setState((st) => ({
+    atendimentos: st.atendimentos.map((x) =>
+      x.id === a.id ? { ...x, procedimentos: x.procedimentos.filter((_, i) => i !== indice) } : x,
+    ),
+  }))
+  auditar('atendimento.procedimento', 'atendimento', a.id, `− ${nome}`)
+  toast(`Procedimento removido: ${nome}.`)
+  return true
+}
+
+// ---------------------------------------------------------------------------
 // Cadastros
 // ---------------------------------------------------------------------------
+
+/** Campos de anamnese aceitos no cadastro (lista separada por vírgula em `v.anamnese`). */
+const CAMPOS_ANAMNESE: (keyof Anamnese)[] = [
+  'hipertenso',
+  'diabetico',
+  'fumante',
+  'gestante',
+  'cardiopata',
+  'anticoagulante',
+  'hemorragia',
+]
+
+const texto = (v: unknown, max = 200) => (typeof v === 'string' ? v.trim().slice(0, max) : '')
+
+/**
+ * Valida e normaliza os dados do paciente (cadastro e edição).
+ * Devolve a mensagem de erro ou os campos prontos para gravar.
+ */
+function dadosPaciente(
+  s: State,
+  v: Record<string, string>,
+  atual?: Paciente,
+): string | Omit<Paciente, 'id' | 'criadoEm' | 'criadoPorId' | 'ativo'> {
+  if (!v || typeof v !== 'object') return 'Dados inválidos.'
+  const nome = texto(v.nome, 120)
+  if (nome.length < 3) return 'Informe o nome completo do paciente.'
+
+  const nascimento = texto(v.nascimento, 10)
+  if (!dataValida(nascimento)) return 'Informe uma data de nascimento válida.'
+  const hoje = dataISO()
+  if (nascimento > hoje) return 'A data de nascimento não pode ser no futuro.'
+  const anos = idadeEm(nascimento, hoje)
+  if (anos > 120) return 'Confira a data de nascimento.'
+
+  // CPF: opcional (ex.: criança sem documento), mas se vier precisa ser válido e único.
+  const cpfDigitos = soDigitos(v.cpf)
+  let cpf = atual?.cpf ?? '—'
+  if (cpfDigitos) {
+    // Na edição, um CPF antigo que não mudou é mantido como está (dados legados).
+    const inalterado = !!atual && soDigitos(atual.cpf) === cpfDigitos
+    if (!inalterado && !cpfValido(cpfDigitos)) return 'CPF inválido — confira os números.'
+    cpf = inalterado ? atual!.cpf : formatarCpf(cpfDigitos)
+    const dono = s.pacientes.find((p) => soDigitos(p.cpf) === cpfDigitos && p.id !== atual?.id)
+    if (dono) return `Já existe um paciente com este CPF (${dono.nome}).`
+  } else if (!atual) {
+    cpf = '—'
+  } else if (soDigitos(atual.cpf)) {
+    cpf = '—' // edição apagou o CPF
+  }
+
+  const telefoneDig = soDigitos(v.telefone)
+  if (!telefoneValido(telefoneDig)) return 'Informe um telefone com DDD.'
+  const whatsDig = soDigitos(v.whatsapp)
+  if (whatsDig && !telefoneValido(whatsDig)) return 'WhatsApp inválido — use DDD + número.'
+
+  const responsavel = texto(v.responsavel, 120)
+  if (anos < 18 && responsavel.length < 3) return 'Paciente menor de idade: informe o responsável legal.'
+
+  const marcados = new Set(texto(v.anamnese, 300).split(',').map((x) => x.trim()))
+  const anamnese: Anamnese = {}
+  for (const c of CAMPOS_ANAMNESE) if (marcados.has(c)) anamnese[c] = true
+
+  return {
+    nome,
+    cpf,
+    rg: texto(v.rg, 30) || undefined,
+    sexo: texto(v.sexo, 30) || undefined,
+    nascimento,
+    telefone: formatarTelefone(telefoneDig),
+    whatsapp: whatsDig ? formatarTelefone(whatsDig) : undefined,
+    cep: soDigitos(v.cep) ? formatarCep(v.cep) : undefined,
+    endereco: texto(v.endereco, 250) || '—',
+    alergias: texto(v.alergias, 250) || 'Nenhuma',
+    observacoes: texto(v.observacoes, 1000) || '—',
+    responsavel: responsavel || undefined,
+    anamnese,
+  }
+}
 
 export function criarPaciente(v: Record<string, string>): boolean {
   const s = getState()
   const ator = usuarioAtual(s)
   if (!pode(ator, 'paciente.criar')) return negar('Seu perfil não pode cadastrar pacientes.')
-  if (!v || typeof v.nome !== 'string' || !v.nome.trim()) return negar('Informe o nome do paciente.')
+  const d = dadosPaciente(s, v)
+  if (typeof d === 'string') return negar(d)
 
   const id = nextId(s.pacientes)
   setState((st) => ({
-    pacientes: [
-      ...st.pacientes,
-      {
-        id,
-        nome: v.nome.trim(),
-        cpf: v.cpf || '—',
-        rg: v.rg,
-        sexo: v.sexo,
-        nascimento: v.nascimento,
-        telefone: v.telefone || '—',
-        whatsapp: v.whatsapp,
-        cep: v.cep,
-        endereco: v.endereco || '—',
-        alergias: v.alergias || 'Nenhuma',
-        observacoes: v.observacoes || '—',
-        responsavel: v.responsavel || undefined,
-        criadoEm: agora(),
-        criadoPorId: ator.id,
-        ativo: true,
-      },
-    ],
+    pacientes: [...st.pacientes, { id, ...d, criadoEm: agora(), criadoPorId: ator.id, ativo: true }],
   }))
-  auditar('paciente.criar', 'paciente', id, v.nome)
+  auditar('paciente.criar', 'paciente', id, d.nome)
   toast('Paciente cadastrado.')
   return true
+}
+
+export function editarPaciente(id: number, v: Record<string, string>): boolean {
+  const s = getState()
+  const ator = usuarioAtual(s)
+  if (!pode(ator, 'paciente.editar')) return negar('Seu perfil não pode editar pacientes.')
+  const atual = s.pacientes.find((p) => p.id === id)
+  if (!atual) return negar('Paciente não encontrado.')
+  const d = dadosPaciente(s, v, atual)
+  if (typeof d === 'string') return negar(d)
+
+  setState((st) => ({ pacientes: st.pacientes.map((p) => (p.id === id ? { ...p, ...d } : p)) }))
+  auditar('paciente.editar', 'paciente', id, d.nome)
+  toast('Cadastro do paciente atualizado.')
+  return true
+}
+
+/** Valida e normaliza os dados de um usuário da equipe (cadastro e edição). */
+function dadosUsuario(
+  s: State,
+  ator: Usuario,
+  v: Record<string, string>,
+  atual?: Usuario,
+): string | Pick<Usuario, 'nome' | 'email' | 'perfil' | 'cro' | 'matricula' | 'especialidadeIds' | 'supervisorId' | 'telefone'> {
+  if (!v || typeof v !== 'object') return 'Dados inválidos.'
+  const nome = texto(v.nome, 120)
+  const email = texto(v.email, 160).toLowerCase()
+  if (nome.length < 3 || !email) return 'Nome e e-mail são obrigatórios.'
+  if (!RE_EMAIL.test(email)) return 'E-mail inválido.'
+  if (s.usuarios.some((u) => u.email.toLowerCase() === email && u.id !== atual?.id))
+    return 'Já existe um usuário com este e-mail.'
+
+  const perfil = (v.perfil || atual?.perfil || 'ALUNO') as Perfil
+  if (!PERFIS.includes(perfil)) return 'Perfil inválido.'
+  if (atual && atual.id === ator.id && perfil !== atual.perfil)
+    return 'Você não pode alterar o seu próprio perfil de acesso.'
+
+  const clinico = perfil === 'ALUNO' || perfil === 'PROFESSOR'
+  const especialidadeIds = clinico
+    ? [...new Set(String(v.especialidades ?? '').split(',').map(Number))].filter((n) =>
+        s.especialidades.some((e) => e.id === n),
+      )
+    : []
+  if (clinico && !especialidadeIds.length) return 'Aluno e professor precisam de ao menos uma especialidade.'
+
+  let supervisorId: number | null = null
+  if (perfil === 'ALUNO') {
+    supervisorId = Number(v.supervisorId) || null
+    const sup = s.usuarios.find((u) => u.id === supervisorId)
+    if (POLITICAS.validacaoSupervisor !== 'dispensada' && !sup)
+      return 'Escolha o professor supervisor do aluno.'
+    if (sup && (sup.perfil !== 'PROFESSOR' || !sup.ativo)) return 'O supervisor precisa ser um professor ativo.'
+    if (sup && !sup.especialidadeIds.some((e) => especialidadeIds.includes(e)))
+      return 'O supervisor precisa atuar em ao menos uma especialidade do aluno.'
+  }
+
+  const telefoneDig = soDigitos(v.telefone)
+  if (telefoneDig && !telefoneValido(telefoneDig)) return 'Telefone inválido — use DDD + número.'
+
+  return {
+    nome,
+    email,
+    perfil,
+    cro: clinico ? texto(v.cro, 30) || undefined : undefined,
+    matricula: perfil === 'ALUNO' ? texto(v.matricula, 30) || undefined : undefined,
+    especialidadeIds,
+    supervisorId,
+    telefone: telefoneDig ? formatarTelefone(telefoneDig) : undefined,
+  }
 }
 
 export function criarUsuario(v: Record<string, string>): boolean {
   const s = getState()
   const ator = usuarioAtual(s)
   if (!pode(ator, 'usuario.gerenciar')) return negar('Somente o administrador gerencia usuários.')
-  if (!v || typeof v.nome !== 'string' || typeof v.email !== 'string' || !v.nome.trim() || !v.email.trim())
-    return negar('Nome e e-mail são obrigatórios.')
-  const email = v.email.trim().toLowerCase()
-  if (!RE_EMAIL.test(email)) return negar('E-mail inválido.')
-  if (s.usuarios.some((u) => u.email.toLowerCase() === email))
-    return negar('Já existe um usuário com este e-mail.')
+  const d = dadosUsuario(s, ator, v)
+  if (typeof d === 'string') return negar(d)
   if (typeof v.senha !== 'string' || v.senha.length < SENHA_MIN)
     return negar(`A senha inicial precisa de ao menos ${SENHA_MIN} caracteres.`)
 
-  const perfil = (v.perfil || 'ALUNO') as Perfil
-  const especialidadeIds = (v.especialidades || '')
-    .split(',')
-    .map((x) => Number(x))
-    .filter((n) => Number.isFinite(n) && n > 0)
-
-  if ((perfil === 'ALUNO' || perfil === 'PROFESSOR') && !especialidadeIds.length)
-    return negar('Aluno e professor precisam de ao menos uma especialidade.')
-
   const id = nextId(s.usuarios)
-  setState((st) => ({
-    usuarios: [
-      ...st.usuarios,
-      {
-        id,
-        nome: v.nome.trim(),
-        email,
-        perfil,
-        ativo: true,
-        cro: v.cro || undefined,
-        matricula: v.matricula || undefined,
-        especialidadeIds,
-        supervisorId: v.supervisorId ? Number(v.supervisorId) : null,
-        telefone: v.telefone || undefined,
-        criadoEm: agora(),
-      },
-    ],
-  }))
-  auditar('usuario.criar', 'usuario', id, `${perfil}: ${v.nome}`)
+  setState((st) => ({ usuarios: [...st.usuarios, { id, ...d, ativo: true, criadoEm: agora() }] }))
+  auditar('usuario.criar', 'usuario', id, `${d.perfil}: ${d.nome}`)
   toast('Usuário criado. No primeiro acesso ele deverá trocar a senha.')
+  return true
+}
+
+export function editarUsuario(id: number, v: Record<string, string>): boolean {
+  const s = getState()
+  const ator = usuarioAtual(s)
+  if (!pode(ator, 'usuario.gerenciar')) return negar('Somente o administrador gerencia usuários.')
+  const atual = s.usuarios.find((u) => u.id === id)
+  if (!atual) return negar('Usuário não encontrado.')
+  const d = dadosUsuario(s, ator, v, atual)
+  if (typeof d === 'string') return negar(d)
+
+  setState((st) => ({ usuarios: st.usuarios.map((u) => (u.id === id ? { ...u, ...d } : u)) }))
+  auditar('usuario.editar', 'usuario', id, `${d.perfil}: ${d.nome}`)
+  toast('Usuário atualizado.')
   return true
 }
 

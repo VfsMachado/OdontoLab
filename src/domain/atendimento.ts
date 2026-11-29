@@ -75,6 +75,16 @@ export function validarTransicao(
     return { ok: false, motivo: 'Atendimento de outra especialidade — fora do seu escopo.' }
   }
 
+  // Em cadeira, só o aluno responsável conclui ou devolve à fila (professor/admin podem sempre).
+  if (
+    de === 'EM' &&
+    ctx.ator.perfil === 'ALUNO' &&
+    atendimento.alunoId !== undefined &&
+    atendimento.alunoId !== ctx.ator.id
+  ) {
+    return { ok: false, motivo: 'Somente o aluno responsável por este atendimento pode encerrá-lo.' }
+  }
+
   if (para === 'EM' && ctx.atorOcupado) {
     return { ok: false, motivo: 'Você já está com um paciente em atendimento. Conclua-o antes.' }
   }
@@ -97,6 +107,14 @@ export function validarTransicao(
 /** Concluído, mas ainda aguardando o "de acordo" do professor. */
 export function aguardaValidacao(a: Atendimento): boolean {
   return a.status === 'CO' && POLITICAS.validacaoSupervisor === 'obrigatoria' && !a.validadoPorId
+}
+
+/** O que ainda falta para concluir (lista vazia = pode concluir pelo lado clínico). */
+export function pendenciasConclusao(ctx: { temEvolucao: boolean; temProcedimento: boolean }): string[] {
+  const p: string[] = []
+  if (POLITICAS.exigirProcedimentoParaConcluir && !ctx.temProcedimento) p.push('procedimento realizado')
+  if (POLITICAS.exigirEvolucaoParaConcluir && !ctx.temEvolucao) p.push('evolução clínica')
+  return p
 }
 
 /** Próxima ação natural do fluxo, com o rótulo exibido no cartão. */

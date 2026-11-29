@@ -1,10 +1,11 @@
 import { useState } from 'react'
-import { KeyRound, Plus, ShieldCheck, ShieldOff, UserPlus, Users } from 'lucide-react'
+import { KeyRound, Pencil, Plus, ShieldCheck, ShieldOff, UserPlus, Users } from 'lucide-react'
 import type { Perfil } from '../../domain/types'
 import { PERFIL_DESCRICAO, PERFIL_LABEL, PERFIS } from '../../domain/perfis'
 import FormModal from '../../components/FormModal'
 import AcessoNegado from '../../components/AcessoNegado'
-import { alternarAtivoUsuario, criarUsuario, redefinirSenha, SENHA_MIN } from '../../lib/acoes'
+import { alternarAtivoUsuario, redefinirSenha } from '../../lib/acoes'
+import UsuarioForm, { senhaSugerida } from './UsuarioForm'
 import { usePode, useStore, useUsuario } from '../../lib/store'
 import { fmtData } from '../../lib/utils'
 
@@ -15,10 +16,12 @@ export default function UsuariosPage() {
   const [filtro, setFiltro] = useState<'all' | Perfil>('all')
   const [modal, setModal] = useState(false)
   const [senhaDe, setSenhaDe] = useState<number | null>(null)
+  const [editandoId, setEditandoId] = useState<number | null>(null)
   const eu = useUsuario()
 
   if (!pode('usuario.gerenciar')) return <AcessoNegado recurso="a gestão de usuários" />
 
+  const editando = usuarios.find((x) => x.id === editandoId)
   const lista = usuarios
     .filter((u) => filtro === 'all' || u.perfil === filtro)
     .sort((a, b) => a.nome.localeCompare(b.nome))
@@ -114,6 +117,9 @@ export default function UsuariosPage() {
                 </td>
                 <td>
                   <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    <button className="sm" onClick={() => setEditandoId(u.id)}>
+                      <Pencil size={12} /> Editar
+                    </button>
                     <button className="sm" onClick={() => alternarAtivoUsuario(u.id)} disabled={u.id === eu.id}>
                       {u.ativo ? 'Desativar' : 'Ativar'}
                     </button>
@@ -143,51 +149,8 @@ export default function UsuariosPage() {
         supervisor definido aqui — ele assina evoluções, documentos e conclui a validação.
       </p>
 
-      {modal && (
-        <FormModal
-          titulo="Novo usuário"
-          submitLabel="Criar usuário"
-          onClose={() => setModal(false)}
-          campos={[
-            { name: 'nome', label: 'Nome completo', required: true },
-            { name: 'email', label: 'E-mail institucional (login)', type: 'email', required: true },
-            {
-              name: 'senha',
-              label: 'Senha provisória',
-              type: 'text',
-              required: true,
-              defaultValue: senhaSugerida(),
-              ajuda: `Mín. ${SENHA_MIN} caracteres. Repasse ao usuário — ele será obrigado a trocar no primeiro acesso.`,
-            },
-            {
-              name: 'perfil',
-              label: 'Perfil de acesso',
-              opcoes: PERFIS.map((p) => ({ value: p, label: `${PERFIL_LABEL[p]} — ${PERFIL_DESCRICAO[p]}` })),
-              defaultValue: 'ALUNO',
-            },
-            { name: 'cro', label: 'CRO (aluno/professor)', placeholder: 'CRO-BA 11.842' },
-            { name: 'matricula', label: 'Matrícula (aluno)', placeholder: '2024.2-0117' },
-            { name: 'telefone', label: 'Telefone' },
-            {
-              name: 'especialidades',
-              label: 'Especialidades (escopo de acesso)',
-              multiplo: especialidades
-                .filter((e) => e.ativa)
-                .map((e) => ({ value: String(e.id), label: `${e.sigla} · ${e.nome}` })),
-              ajuda: 'O aluno/professor só enxerga pacientes, agenda e prontuário destas especialidades.',
-            },
-            {
-              name: 'supervisorId',
-              label: 'Professor supervisor (aluno)',
-              opcoes: [
-                { value: '', label: '— Não se aplica —' },
-                ...professores.map((p) => ({ value: String(p.id), label: `${p.nome} (${p.cro ?? 'CRO —'})` })),
-              ],
-            },
-          ]}
-          onSubmit={criarUsuario}
-        />
-      )}
+      {modal && <UsuarioForm onClose={() => setModal(false)} />}
+      {editando && <UsuarioForm usuario={editando} onClose={() => setEditandoId(null)} />}
 
       {senhaDe !== null && (
         <FormModal
@@ -209,12 +172,4 @@ export default function UsuariosPage() {
       )}
     </>
   )
-}
-
-/** Sugestão de senha provisória legível (sem 0/O, 1/l). */
-function senhaSugerida(): string {
-  const c = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'
-  const v = new Uint32Array(10)
-  crypto.getRandomValues(v)
-  return Array.from(v, (n) => c[n % c.length]).join('')
 }

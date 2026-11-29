@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import { FileCheck2, FileText, Pill, Printer, ShieldCheck, Stamp } from 'lucide-react'
 import type { Atendimento, Documento, Paciente, TipoDocumento } from '../../domain/types'
 import { dentroDoEscopo } from '../../domain/perfis'
@@ -6,6 +6,7 @@ import { emitirDocumento, validarDocumento } from '../../lib/acoes'
 import { TIPO_DOCUMENTO_LABEL } from '../../lib/constants'
 import { usePode, useStore, useUsuario } from '../../lib/store'
 import { fmtData } from '../../lib/utils'
+import { AreaImpressao, FolhaDocumento } from './FolhaDocumento'
 
 interface Template {
   titulo: string
@@ -71,6 +72,8 @@ export default function DocumentosTab({
     atendimento?.id ?? atendimentosPac[0]?.id,
   )
   const [preview, setPreview] = useState<Documento | null>(null)
+  const [imprimindo, setImprimindo] = useState(false)
+  const fimImpressao = useCallback(() => setImprimindo(false), [])
 
   const lista = documentos
     .filter((d) => d.pacienteId === paciente.id && dentroDoEscopo(usuario, d.especialidadeId))
@@ -99,7 +102,8 @@ export default function DocumentosTab({
     setConteudo(t.conteudo)
   }
 
-  const doc = preview
+  // Sempre a versão mais recente (ex.: depois de validado pelo professor).
+  const doc = preview ? documentos.find((d) => d.numero === preview.numero) ?? preview : null
 
   return (
     <div className="two">
@@ -235,54 +239,34 @@ export default function DocumentosTab({
         </div>
 
         {doc ? (
-          <div className="doc-paper">
-            <div style={{ textAlign: 'center', borderBottom: '1px solid var(--bd)', paddingBottom: 10, marginBottom: 12 }}>
-              <b style={{ fontSize: 16, color: 'var(--ac)' }}>ODONTOLAB — CLÍNICA-ESCOLA DE ODONTOLOGIA</b>
-              <p className="mut" style={{ margin: '2px 0 0', fontSize: 11 }}>
-                {TIPO_DOCUMENTO_LABEL[doc.tipo]} · {doc.numero}
-              </p>
+          <>
+            <div className="folha-previa">
+              <FolhaDocumento
+                doc={doc}
+                paciente={paciente}
+                usuarios={usuarios}
+                especialidade={especialidades.find((e) => e.id === doc.especialidadeId)?.nome}
+              />
             </div>
-            <p style={{ fontSize: 13 }}>
-              <b>Paciente:</b> {paciente.nome} — CPF: {paciente.cpf}
-            </p>
-            <p style={{ fontSize: 13 }}>
-              <b>Documento:</b> {doc.titulo}
-            </p>
-            <div style={{ margin: '14px 0', fontSize: 13, lineHeight: 1.7, whiteSpace: 'pre-line' }}>
-              {doc.conteudo}
-            </div>
-            <div
-              style={{
-                marginTop: 24,
-                paddingTop: 14,
-                borderTop: '1px dashed var(--bd)',
-                display: 'flex',
-                justifyContent: 'space-around',
-                gap: 16,
-                textAlign: 'center',
-              }}
-            >
-              <div>
-                <div style={{ fontSize: 12, fontWeight: 700 }}>{nomeDe(doc.emitidoPorId)}</div>
+            <div style={{ marginTop: 12, display: 'flex', justifyContent: 'flex-end', gap: 8, alignItems: 'center' }}>
+              {!doc.validadoPorId && (
                 <span className="mut" style={{ fontSize: 11 }}>
-                  Aluno responsável · {croDe(doc.emitidoPorId)}
+                  Sem validação do professor: sai impresso com a marca "sem validade".
                 </span>
-              </div>
-              <div>
-                <div style={{ fontSize: 12, fontWeight: 700 }}>
-                  {doc.validadoPorId ? nomeDe(doc.validadoPorId) : '_______________________'}
-                </div>
-                <span className="mut" style={{ fontSize: 11 }}>
-                  Professor supervisor · {doc.validadoPorId ? croDe(doc.validadoPorId) : 'CRO'}
-                </span>
-              </div>
-            </div>
-            <div style={{ marginTop: 16, display: 'flex', justifyContent: 'flex-end' }}>
-              <button className="sm p" onClick={() => window.print()}>
-                <Printer size={13} /> Imprimir
+              )}
+              <button className="sm p" onClick={() => setImprimindo(true)}>
+                <Printer size={13} /> Imprimir documento
               </button>
             </div>
-          </div>
+            <AreaImpressao ativo={imprimindo} aoTerminar={fimImpressao}>
+              <FolhaDocumento
+                doc={doc}
+                paciente={paciente}
+                usuarios={usuarios}
+                especialidade={especialidades.find((e) => e.id === doc.especialidadeId)?.nome}
+              />
+            </AreaImpressao>
+          </>
         ) : (
           <p className="mut">Selecione um documento emitido ou gere um novo para visualizar.</p>
         )}
