@@ -11,7 +11,7 @@ import pg from 'pg'
 import { CHAVES_DADOS, dadosVazios } from '../src/lib/estado'
 import type { Dados } from '../src/lib/estado'
 import { CONFIG } from './config'
-import { COLECOES_DECRESCENTES } from './repositorio'
+import { COLECOES_DECRESCENTES, COLECOES_VERSIONADAS } from './repositorio'
 import type { Contexto, Credencial, Repositorio } from './repositorio'
 
 let pool: pg.Pool | undefined
@@ -32,9 +32,10 @@ export function obterPool(): pg.Pool {
 
 type Cliente = pg.PoolClient
 
-async function carregar(c: Cliente): Promise<Dados> {
+async function carregar(c: Cliente, colecoes: readonly string[] = COLECOES_VERSIONADAS): Promise<Dados> {
   const { rows } = await c.query<{ colecao: string; dados: { id: number } }>(
-    'select colecao, dados from odontolab.registros',
+    'select colecao, dados from odontolab.registros where colecao = any($1::text[])',
+    [colecoes],
   )
   const d = dadosVazios() as unknown as Record<string, { id: number }[]>
   for (const r of rows) if (d[r.colecao]) d[r.colecao].push(r.dados)
@@ -45,29 +46,50 @@ async function carregar(c: Cliente): Promise<Dados> {
   return d as unknown as Dados
 }
 
-/** Grava só as linhas novas/alteradas e apaga as que sumiram. */
-async function gravarDiferencas(c: Cliente, antes: Dados, depois: Dados) {
-  for (const k of CHAVES_DADOS) {
+/**
+ * Grava só as linhas novas/alteradas e apaga as que sumiram. Auditoria vai para
+ * a tabela própria (só acréscimo). Devolve se algum dado "de verdade" mudou.
+ */
+async function gravarDiferencas(c: Cliente, antes: Dados, depois: Dados): Promise<boolean> {
+  let mudou = false
+  if (antes.auditoria !== depois.auditoria) {
+    const ja = new Set(antes.auditoria)
+    const novos = depois.auditoria.filter((e) => !ja.has(e)).reverse() // mais antigo primeiro
+    if (novos.length)
+      await c.query(
+        `insert into odontolab.auditoria (em, usuario_id, acao, entidade, entidade_id, detalhe)
+         select r->>'em', (r->>'usuarioId')::int, r->>'acao', r->>'entidade', r->>'entidadeId', r->>'detalhe'
+         from jsonb_array_elements($1::jsonb) with ordinality as t(r, ord) order by ord`,
+        [JSON.stringify(novos)],
+      )
+  }
+  for (const k of COLECOES_VERSIONADAS) {
     if (antes[k] === depois[k]) continue
     const velhos = new Map((antes[k] as { id: number }[]).map((x) => [x.id, JSON.stringify(x)]))
     const ids = new Set<number>()
-    const mudou: { id: number }[] = []
+    const mudouLinhas: { id: number }[] = []
     for (const x of depois[k] as { id: number }[]) {
       ids.add(x.id)
-      if (velhos.get(x.id) !== JSON.stringify(x)) mudou.push(x)
+      if (velhos.get(x.id) !== JSON.stringify(x)) mudouLinhas.push(x)
     }
-    if (mudou.length)
+    if (mudouLinhas.length)
       await c.query(
         `insert into odontolab.registros (colecao, id, dados)
          select $1, (r->>'id')::int, r from jsonb_array_elements($2::jsonb) r
          on conflict (colecao, id) do update set dados = excluded.dados, atualizado_em = now()`,
-        [k, JSON.stringify(mudou)],
+        [k, JSON.stringify(mudouLinhas)],
       )
     const sumiram = [...velhos.keys()].filter((id) => !ids.has(id))
     if (sumiram.length)
       await c.query('delete from odontolab.registros where colecao = $1 and id = any($2::int[])', [k, sumiram])
+    if (mudouLinhas.length || sumiram.length) mudou = true
   }
+  if (mudou) await c.query(SQL_SOBE_VERSAO)
+  return mudou
 }
+
+const SQL_SOBE_VERSAO = `insert into odontolab.meta (chave, valor) values ('versao', '1')
+  on conflict (chave) do update set valor = (odontolab.meta.valor::bigint + 1)::text`
 
 interface LinhaCred {
   usuario_id: number
@@ -119,10 +141,10 @@ export async function popular(c: pg.PoolClient, dados: Dados) {
 export function repositorioPg(): Repositorio {
   return {
     nome: 'PostgreSQL',
-    async ler(fn) {
+    async ler(fn, opts) {
       const c = await obterPool().connect()
       try {
-        return await fn(contexto(c, await carregar(c)))
+        return await fn(contexto(c, await carregar(c, opts?.colecoes)))
       } finally {
         c.release()
       }
@@ -141,6 +163,36 @@ export function repositorioPg(): Repositorio {
       } finally {
         c.release()
       }
+    },
+    async versao() {
+      const { rows } = await obterPool().query<{ valor: string }>(
+        "select valor from odontolab.meta where chave = 'versao'",
+      )
+      return Number(rows[0]?.valor ?? 0)
+    },
+    async auditoria({ antesDe, limite }) {
+      const { rows } = await obterPool().query<{
+        id: string
+        em: string
+        usuario_id: number
+        acao: string
+        entidade: string
+        entidade_id: string | null
+        detalhe: string | null
+      }>(
+        `select id, em, usuario_id, acao, entidade, entidade_id, detalhe from odontolab.auditoria
+         where ($1::bigint is null or id < $1) order by id desc limit $2`,
+        [antesDe ?? null, Math.min(Math.max(limite, 1), 500)],
+      )
+      return rows.map((r) => ({
+        id: Number(r.id),
+        em: r.em,
+        usuarioId: r.usuario_id,
+        acao: r.acao,
+        entidade: r.entidade,
+        entidadeId: r.entidade_id ?? '',
+        detalhe: r.detalhe ?? undefined,
+      }))
     },
     async modo() {
       const { rows } = await obterPool().query<{ valor: string }>(

@@ -37,6 +37,9 @@ const HASH_FALSO = bcrypt.hashSync(randomBytes(12).toString('hex'), CUSTO_BCRYPT
 
 const visivel = (u: Usuario, d: Dados) => dadosVisiveis(u, d)
 
+/** Dados completos (menos auditoria) — só quando a tela realmente precisa. */
+const dadosCompletos = () => repo().ler((ctx) => ctx.dados)
+
 /** Grava um evento de auditoria dentro de uma transação já aberta. */
 async function auditarEm(ctx: Contexto, usuarioId: number, acao: string, entidade: string, id: number, detalhe?: string) {
   const r = rodar(ctx.dados, usuarioId, () => auditar(acao, entidade, id, detalhe))
@@ -89,8 +92,9 @@ export function criarApp() {
   api.get('/auth/config', async (_req, res) => {
     const demo = (await repo().modo()) === 'demo'
     const contas = demo
-      ? await repo().ler((ctx) =>
-          ctx.dados.usuarios.filter((u) => u.ativo).map((u) => ({ nome: u.nome, email: u.email, perfil: u.perfil })),
+      ? await repo().ler(
+          (ctx) => ctx.dados.usuarios.filter((u) => u.ativo).map((u) => ({ nome: u.nome, email: u.email, perfil: u.perfil })),
+          { colecoes: ['usuarios'] },
         )
       : []
     res.json({ demo, senhaDemo: demo ? CONFIG.senhaDemo : undefined, contas })
@@ -130,6 +134,7 @@ export function criarApp() {
       usuario: r.usuario,
       senhaProvisoria: r.cred.deveTrocar,
       estado: r.cred.deveTrocar ? null : visivel(r.usuario, r.depois),
+      versao: await repo().versao(),
     })
   })
 
@@ -140,11 +145,13 @@ export function criarApp() {
     res.json({ ok: true })
   })
 
-  api.get('/auth/me', autenticar, (req, res) => {
+  api.get('/auth/me', autenticar, async (req, res) => {
+    const versao = await repo().versao()
     res.json({
       usuario: req.usuario,
       senhaProvisoria: !!req.senhaProvisoria,
-      estado: req.senhaProvisoria ? null : visivel(req.usuario!, req.dados!),
+      estado: req.senhaProvisoria ? null : visivel(req.usuario!, await dadosCompletos()),
+      versao,
     })
   })
 
@@ -173,15 +180,30 @@ export function criarApp() {
       return erro(res, 422, 'VALIDACAO', 'Senha atual incorreta.')
     }
     abrirSessao(res, u.id, r.nc.versao) // a versão mudou: token novo só para esta sessão
-    res.json({ usuario: u, senhaProvisoria: false, estado: visivel(u, r.depois) })
+    res.json({ usuario: u, senhaProvisoria: false, estado: visivel(u, r.depois), versao: await repo().versao() })
   })
 
   // -------------------------------------------------------------------------
   // Dados e ações (exigem login com senha definitiva)
   // -------------------------------------------------------------------------
 
-  api.get('/estado', autenticar, exigirSenhaDefinitiva, (req, res) => {
-    res.json({ estado: visivel(req.usuario!, req.dados!) })
+  /**
+   * A tela chama a cada poucos segundos com `?versao=N`. Se nada mudou desde N,
+   * a resposta é minúscula (`igual: true`) e o banco nem é lido por inteiro.
+   */
+  api.get('/estado', autenticar, exigirSenhaDefinitiva, async (req, res) => {
+    const versao = await repo().versao()
+    if (req.query.versao !== undefined && Number(req.query.versao) === versao)
+      return res.json({ igual: true, versao })
+    res.json({ estado: visivel(req.usuario!, await dadosCompletos()), versao })
+  })
+
+  /** Trilha de auditoria, paginada (mais recente primeiro). */
+  api.get('/auditoria', autenticar, exigirSenhaDefinitiva, async (req, res) => {
+    if (!pode(req.usuario!, 'auditoria.ver')) return erro(res, 403, 'NAO_AUTORIZADO', 'Sem acesso à auditoria.')
+    const antesDe = req.query.antesDe ? Number(req.query.antesDe) : undefined
+    const limite = Number(req.query.limite) || 100
+    res.json({ eventos: await repo().auditoria({ antesDe, limite }) })
   })
 
   api.post('/acoes/:nome', autenticar, exigirSenhaDefinitiva, async (req, res) => {
@@ -215,7 +237,12 @@ export function criarApp() {
       return x
     })
 
-    const corpo = { mensagem: r.mensagem, resultado: r.resultado, estado: visivel(ator, r.depois) }
+    const corpo = {
+      mensagem: r.mensagem,
+      resultado: r.resultado,
+      estado: visivel(ator, r.depois),
+      versao: await repo().versao(),
+    }
     if (!r.ok) return erro(res, 422, 'REGRA', r.mensagem ?? 'Ação não permitida.', corpo)
     res.json({ ok: true, ...corpo })
   })
@@ -273,7 +300,7 @@ export function criarApp() {
       return novos
     })
     if (!depois) return erro(res, 404, 'NAO_ENCONTRADO', 'Anexo não encontrado.')
-    res.json({ ok: true, mensagem: 'Anexo enviado.', estado: visivel(ator, depois) })
+    res.json({ ok: true, mensagem: 'Anexo enviado.', estado: visivel(ator, depois), versao: await repo().versao() })
   })
 
   /** Envio falhou: remove o registro que ficou sem arquivo (só quem criou). */
@@ -287,7 +314,7 @@ export function criarApp() {
       await ctx.salvar(novos)
       return novos
     })
-    res.json({ ok: true, estado: visivel(ator, depois) })
+    res.json({ ok: true, estado: visivel(ator, depois), versao: await repo().versao() })
   })
 
   /** Destino do envio quando os anexos ficam na pasta local (desenvolvimento). */
@@ -311,7 +338,8 @@ export function criarApp() {
   api.get('/anexos/:id/arquivo', autenticar, exigirSenhaDefinitiva, async (req, res) => {
     const ator = req.usuario!
     const id = Number(req.params.id)
-    const anexo = visivel(ator, req.dados!).anexos.find((a) => a.id === id)
+    const parcial = await repo().ler((ctx) => ctx.dados, { colecoes: ['anexos', 'pacientes', 'atendimentos'] })
+    const anexo = visivel(ator, parcial).anexos.find((a) => a.id === id)
     if (!anexo || !anexo.url || !pode(ator, 'anexo.ver') || !dentroDoEscopo(ator, anexo.especialidadeId))
       return erro(res, 404, 'NAO_ENCONTRADO', 'Anexo não encontrado.')
 

@@ -14,7 +14,7 @@ export const COOKIE = 'odontolab_sessao'
 declare module 'express-serve-static-core' {
   interface Request {
     usuario?: Usuario
-    /** Dados lidos na autenticação (rotas de leitura reaproveitam). */
+    /** Lido na autenticação: contém só `usuarios` (o resto vem vazio). */
     dados?: Dados
     /** A senha atual é provisória e precisa ser trocada antes de usar o sistema. */
     senhaProvisoria?: boolean
@@ -63,6 +63,7 @@ export async function autenticar(req: Request, res: Response, next: NextFunction
     return erro(res, 401, 'NAO_AUTENTICADO', 'Sua sessão expirou. Entre novamente.')
   }
   const id = Number(p.sub)
+  // Só os usuários: a autenticação roda em toda requisição e precisa ser leve.
   const ok = await repo().ler(async (ctx) => {
     const usuario = ctx.dados.usuarios.find((u) => u.id === id)
     const cred = await ctx.credencial(id)
@@ -73,7 +74,7 @@ export async function autenticar(req: Request, res: Response, next: NextFunction
     // Sessão deslizante: renova o cookie a cada 30 min de uso.
     if (Date.now() - p.iat * 1000 > 30 * 60_000) abrirSessao(res, id, cred.versao)
     return true
-  })
+  }, { colecoes: ['usuarios'] })
   if (!ok) {
     fecharSessao(res)
     return erro(res, 401, 'NAO_AUTENTICADO', 'Sua sessão expirou. Entre novamente.')

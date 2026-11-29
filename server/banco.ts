@@ -4,9 +4,10 @@
 // ============================================================================
 
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
-import { dadosVazios } from '../src/lib/estado'
+import { CHAVES_DADOS, dadosVazios } from '../src/lib/estado'
 import type { Dados } from '../src/lib/estado'
 import { ARQ_BANCO, garantirPastasLocais } from './config'
+import { COLECOES_VERSIONADAS } from './repositorio'
 import type { Contexto, Credencial, Repositorio } from './repositorio'
 import { bancoInicial } from './semente'
 
@@ -14,8 +15,11 @@ interface Arquivo {
   versaoEsquema: 1
   modo: 'demo' | 'vazio'
   criadoEm: string
+  /** `dados.auditoria` guarda a trilha completa (mais recente primeiro). */
   dados: Dados
   credenciais: Credencial[]
+  /** Muda a cada gravação de dados (exceto auditoria). */
+  versao?: number
 }
 
 function gravar(a: Arquivo) {
@@ -47,11 +51,27 @@ function abrir(): Arquivo {
   return a
 }
 
-function contexto(a: Arquivo): Contexto {
+/** Dados para as regras: tudo, menos a auditoria (como no Postgres). */
+function semAuditoria(a: Arquivo, colecoes?: (keyof Dados)[]): Dados {
+  const d = { ...a.dados, auditoria: [] } as Dados
+  if (colecoes) for (const k of CHAVES_DADOS) if (!colecoes.includes(k)) (d as unknown as Record<string, unknown[]>)[k] = []
+  return d
+}
+
+function contexto(a: Arquivo, colecoes?: (keyof Dados)[]): Contexto {
+  let atual = semAuditoria(a, colecoes)
   return {
-    dados: a.dados,
+    dados: atual,
     async salvar(novos) {
-      a.dados = novos
+      const ja = new Set(atual.auditoria)
+      const eventos = novos.auditoria.filter((e) => !ja.has(e)).reverse()
+      let proximo = a.dados.auditoria.reduce((m, e) => Math.max(m, e.id), 0)
+      const trilha = [...a.dados.auditoria]
+      for (const e of eventos) trilha.unshift({ ...e, id: ++proximo })
+      const mudou = COLECOES_VERSIONADAS.some((k) => novos[k] !== atual[k])
+      a.dados = { ...novos, auditoria: trilha }
+      if (mudou) a.versao = (a.versao ?? 0) + 1
+      atual = novos
       gravar(a)
     },
     async credencial(id) {
@@ -70,8 +90,8 @@ export function repositorioJson(): Repositorio {
 
   return {
     nome: `arquivo ${ARQ_BANCO}`,
-    async ler(fn) {
-      return fn(contexto(abrir()))
+    async ler(fn, opts) {
+      return fn(contexto(abrir(), opts?.colecoes))
     },
     transacao(fn) {
       // Um processo só: uma fila de promessas basta como trava.
@@ -81,6 +101,14 @@ export function repositorioJson(): Repositorio {
     },
     async modo() {
       return abrir().modo
+    },
+    async versao() {
+      return abrir().versao ?? 0
+    },
+    async auditoria({ antesDe, limite }) {
+      return abrir()
+        .dados.auditoria.filter((e) => antesDe === undefined || e.id < antesDe)
+        .slice(0, Math.min(Math.max(limite, 1), 500))
     },
     async falhas(chave) {
       const t = tentativas.get(chave)

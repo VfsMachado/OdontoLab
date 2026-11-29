@@ -8,7 +8,7 @@
 // - Requisições de escrita saem em fila, na ordem em que o usuário agiu.
 // ============================================================================
 
-import type { Usuario } from '../domain/types'
+import type { EventoAuditoria, Usuario } from '../domain/types'
 import { CHAVES_DADOS, dadosVazios, getState, setState, toast } from './estado'
 import type { Dados } from './estado'
 
@@ -53,7 +53,11 @@ async function req<T>(metodo: 'GET' | 'POST', rota: string, corpo?: unknown): Pr
 // Estado vindo do servidor
 // ---------------------------------------------------------------------------
 
-function aplicarDados(d: Dados | null | undefined) {
+/** Versão dos dados que a tela tem; o servidor responde "igual" se nada mudou. */
+let versaoLocal: number | null = null
+
+function aplicarDados(d: Dados | null | undefined, versao?: number) {
+  if (versao !== undefined) versaoLocal = versao
   if (!d) return
   const novo: Partial<Dados> = {}
   for (const k of CHAVES_DADOS) (novo as Record<string, unknown>)[k] = d[k] ?? []
@@ -64,9 +68,11 @@ interface RespostaSessao {
   usuario: Usuario
   senhaProvisoria: boolean
   estado: Dados | null
+  versao?: number
 }
 
 function aplicarSessao(r: RespostaSessao) {
+  versaoLocal = r.estado ? (r.versao ?? null) : null
   setState(() => ({
     ...(r.estado ?? { ...dadosVazios(), usuarios: [r.usuario] }),
     sessao: { usuarioId: r.usuario.id },
@@ -77,6 +83,7 @@ function aplicarSessao(r: RespostaSessao) {
 
 function encerrarLocal(aviso: string | null) {
   pendentes = 0
+  versaoLocal = null
   setState(() => ({ ...dadosVazios(), sessao: null, fase: 'login', aviso }))
 }
 
@@ -157,6 +164,7 @@ let pendentes = 0
 interface RespostaAcao {
   mensagem?: string
   estado?: Dados
+  versao?: number
 }
 
 function enfileirar(enviar: () => Promise<RespostaAcao>) {
@@ -166,12 +174,13 @@ function enfileirar(enviar: () => Promise<RespostaAcao>) {
       const r = await enviar()
       pendentes = Math.max(0, pendentes - 1)
       // Só sobrescreve quando não há outra ação a caminho (senão "piscaria").
-      if (pendentes === 0) aplicarDados(r.estado)
+      if (pendentes === 0) aplicarDados(r.estado, r.versao)
+      else versaoLocal = null // outra ação a caminho: força recarregar na próxima checagem
     } catch (e) {
       pendentes = Math.max(0, pendentes - 1)
       if (e instanceof ErroApi && e.corpo?.estado) {
         // Servidor recusou: mostra o motivo e volta ao estado oficial.
-        aplicarDados(e.corpo.estado as Dados)
+        aplicarDados(e.corpo.estado as Dados, e.corpo.versao as number | undefined)
         toast(e.message)
         return
       }
@@ -232,18 +241,31 @@ export function enviarAnexo(arquivo: File, dados: Record<string, unknown>) {
 export async function sincronizar() {
   if (getState().fase !== 'pronto' || pendentes > 0) return
   try {
-    const r = await req<{ estado: Dados }>('GET', 'estado')
-    if (pendentes === 0 && getState().fase === 'pronto') aplicarDados(r.estado)
+    const q = versaoLocal === null ? '' : `?versao=${versaoLocal}`
+    const r = await req<{ estado?: Dados; versao: number; igual?: boolean }>('GET', `estado${q}`)
+    if (r.igual) return
+    if (pendentes === 0 && getState().fase === 'pronto') aplicarDados(r.estado, r.versao)
   } catch (e) {
     if (e instanceof ErroApi && (e.status === 401 || e.codigo === 'SENHA_PROVISORIA')) tratarErro(e)
   }
 }
 
 let intervalo: ReturnType<typeof setInterval> | undefined
-export function iniciarSincronizacao(segundos = 15) {
+export function iniciarSincronizacao(segundos = 8) {
   if (intervalo) return
   intervalo = setInterval(() => {
     if (document.visibilityState === 'visible') void sincronizar()
   }, segundos * 1000)
   window.addEventListener('focus', () => void sincronizar())
+}
+
+// ---------------------------------------------------------------------------
+// Auditoria (paginada, fora do estado)
+// ---------------------------------------------------------------------------
+
+export async function buscarAuditoria(antesDe?: number, limite = 100): Promise<EventoAuditoria[]> {
+  const q = new URLSearchParams({ limite: String(limite) })
+  if (antesDe !== undefined) q.set('antesDe', String(antesDe))
+  const r = await req<{ eventos: EventoAuditoria[] }>('GET', `auditoria?${q}`)
+  return r.eventos
 }

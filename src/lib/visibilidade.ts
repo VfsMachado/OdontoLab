@@ -12,9 +12,6 @@ import { POLITICAS } from '../domain/politicas'
 import type { Atendimento, Usuario } from '../domain/types'
 import type { Dados } from './estado'
 
-/** Limite de eventos de auditoria enviados à tela (os mais recentes). */
-export const LIMITE_AUDITORIA_TELA = 1000
-
 /**
  * Atendimento de outra especialidade vira "esqueleto": serve só para o aviso
  * "paciente tem atendimento em outra área" — sem procedimento, aluno ou notas.
@@ -69,6 +66,7 @@ export function dadosVisiveis(usuario: Usuario, d: Dados): Dados {
     documentos: pode(usuario, 'documento.ver') ? d.documentos.filter(noEscopo) : [],
     orcamentos: pode(usuario, 'financeiro.ver') ? d.orcamentos.filter((o) => pacIds.has(o.pacienteId)) : [],
     parcelas: pode(usuario, 'financeiro.ver') ? d.parcelas.filter((p) => pacIds.has(p.pacienteId)) : [],
-    auditoria: pode(usuario, 'auditoria.ver') ? d.auditoria.slice(0, LIMITE_AUDITORIA_TELA) : [],
+    // A trilha de auditoria não viaja com o estado: a tela de Auditoria busca por páginas.
+    auditoria: [],
   }
 }

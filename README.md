@@ -142,6 +142,15 @@ npm run vercel-build # gera o pacote de deploy da Vercel (.vercel/output)
 
 Postgres local opcional: `docker compose up -d` (ver `docker-compose.yml`).
 
+### Desempenho
+
+- A tela pergunta a cada 8 s só a **versão** dos dados (resposta de ~25 bytes) e baixa tudo
+  apenas quando alguém gravou algo.
+- A autenticação lê só a lista de usuários; a **auditoria** fica numa tabela própria, só de
+  acréscimo, e a tela de Auditoria carrega por páginas.
+- Próximo passo de escala (antes de anos de dados): consultas por tela usando o modelo
+  relacional de `docs/modelo-dados.sql`.
+
 ### Deploy
 
 **Vercel + Supabase** — ver [`docs/DEPLOY.md`](docs/DEPLOY.md). A API é sem estado
