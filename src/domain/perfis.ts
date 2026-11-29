@@ -18,7 +18,7 @@ export const PERFIL_LABEL: Record<Perfil, string> = {
 
 export const PERFIL_DESCRICAO: Record<Perfil, string> = {
   ADMIN: 'Acesso total: usuários, especialidades, clínica e auditoria.',
-  RECEPCAO: 'Cadastro, agenda, check-in e financeiro. Sem acesso clínico.',
+  RECEPCAO: 'Cadastro, agenda, check-in, conclusão e financeiro. Sem acesso clínico.',
   ALUNO: 'Atende apenas pacientes da sua especialidade. Sem financeiro.',
   PROFESSOR: 'Supervisiona e valida os atendimentos da sua especialidade.',
 }
@@ -88,6 +88,7 @@ export const PERMISSOES: Record<Perfil, Acao[]> = {
     'agenda.ver',
     'agenda.criar',
     'agenda.checkin',
+    'atendimento.concluir',
     'atendimento.cancelar',
     'procedimento.ver',
     'financeiro.ver',

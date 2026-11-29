@@ -161,7 +161,8 @@ ok(
     .every((x) => x.procedimentos.length === 0 && !x.alunoId && !x.observacoes),
 )
 ok('aluno não recebe valores de procedimento', vTiago.procedimentos.every((p) => p.valor === 0))
-ok('recepção não recebe prontuário', vRecep.evolucoes.length === 0 && vRecep.registros.length === 0 && vRecep.anexos.length === 0)
+ok('recepção não recebe prontuário', vRecep.evolucoes.every((e) => e.texto === '') && vRecep.registros.length === 0 && vRecep.anexos.length === 0)
+ok('recepção sabe que a evolução existe (sem texto)', vRecep.evolucoes.length > 0)
 ok('recepção recebe financeiro', vRecep.parcelas.length > 0)
 
 // --- motor do servidor: o ator vem da sessão, não do cliente
@@ -251,6 +252,26 @@ if (donoAluno) {
   if (outroAlunoEsp) ok('aluno não remarca atendimento de outro aluno', !executarAcao(outroAlunoEsp.id, 'editarAtendimento', [agEnd.id, { data: amanha, hora: '08:00' }]).ok)
 }
 ok('agendar sem paciente é recusado', !executarAcao(2, 'criarAtendimento', [{ pacienteId: 9999, especialidadeId: 1, data: amanha, hora: '09:00' }]).ok)
+
+// --- recepção conclui e retorno
+iniciarEstado(structuredClone(dadosSeed))
+const emC = dadosAtuais().atendimentos.find((x) => x.status === 'EM' && x.alunoId)!
+const procC = dadosSeed.procedimentos.find((p) => p.especialidadeId === emC.especialidadeId)!
+executarAcao(emC.alunoId!, 'registrarProcedimento', [emC.id, procC.id])
+const temEvoC = dadosAtuais().evolucoes.some((e) => e.atendimentoId === emC.id)
+if (!temEvoC) executarAcao(emC.alunoId!, 'salvarEvolucao', [emC.pacienteId, 'Procedimento realizado.', emC.id])
+ok('recepção pode concluir', pode(recepcao, 'atendimento.concluir'))
+ok('recepção conclui atendimento pronto', executarAcao(2, 'moverStatus', [emC.id, 'CO']).ok)
+ok('concluído pela recepção aguarda o professor', aguardaValidacao(dadosAtuais().atendimentos.find((x) => x.id === emC.id)!))
+const emP = dadosAtuais().atendimentos.find((x) => x.status === 'EM' && x.id !== emC.id)!
+const procP = dadosSeed.procedimentos.find((p) => p.especialidadeId === emP.especialidadeId)!
+executarAcao(1, 'registrarProcedimento', [emP.id, procP.id])
+if (!dadosAtuais().evolucoes.some((e) => e.atendimentoId === emP.id)) executarAcao(1, 'salvarEvolucao', [emP.pacienteId, 'Ok.', emP.id])
+ok('admin conclui e já fica validado', executarAcao(1, 'moverStatus', [emP.id, 'CO']).ok && !aguardaValidacao(dadosAtuais().atendimentos.find((x) => x.id === emP.id)!))
+const ret = { pacienteId: emC.pacienteId, especialidadeId: emC.especialidadeId, alunoId: emC.alunoId, data: somarDias(dataISO(), 7), hora: '07:30', retornoDeId: emC.id }
+ok('retorno de outro paciente é recusado', !executarAcao(2, 'criarAtendimento', [{ ...ret, pacienteId: emC.pacienteId === 1 ? 2 : 1 }]).ok)
+ok('recepção agenda o retorno', executarAcao(2, 'criarAtendimento', [ret]).ok)
+ok('retorno fica vinculado ao atendimento', dadosAtuais().atendimentos.some((x) => x.retornoDeId === emC.id && x.status === 'AG'))
 
 console.log(`\n${falhas === 0 ? 'TODAS AS VERIFICAÇÕES PASSARAM' : `${falhas} FALHA(S)`}`)
 process.exit(falhas === 0 ? 0 : 1)

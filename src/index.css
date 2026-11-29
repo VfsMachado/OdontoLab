@@ -1808,3 +1808,15 @@ textarea {
   opacity: 0.75;
   cursor: not-allowed;
 }
+
+.atalhos-data {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.atalhos-data button.on {
+  border-color: var(--ac);
+  background: var(--ac-light);
+}

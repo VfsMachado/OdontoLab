@@ -57,7 +57,13 @@ export function dadosVisiveis(usuario: Usuario, d: Dados): Dados {
       ? d.procedimentos.map((p) => (verValores ? p : { ...p, valor: 0 }))
       : [],
     atendimentos,
-    evolucoes: pode(usuario, 'clinica.ver') ? d.evolucoes.filter(noEscopo) : [],
+    // Sem acesso clínico (recepção): só o indicador de que a evolução existe, sem o texto —
+    // necessário para saber se o atendimento já pode ser concluído.
+    evolucoes: pode(usuario, 'clinica.ver')
+      ? d.evolucoes.filter(noEscopo)
+      : d.evolucoes
+          .filter((e) => e.atendimentoId !== undefined && pacIds.has(e.pacienteId) && dentroDoEscopo(usuario, e.especialidadeId))
+          .map((e) => ({ ...e, texto: '', validadoPorId: undefined, validadoEm: undefined })),
     registros: pode(usuario, 'clinica.ver') ? d.registros.filter(noEscopo) : [],
     anexos: pode(usuario, 'anexo.ver') ? d.anexos.filter(noEscopo) : [],
     documentos: pode(usuario, 'documento.ver') ? d.documentos.filter(noEscopo) : [],

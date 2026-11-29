@@ -55,6 +55,7 @@ export default function PacienteDetalhe() {
   const [aba, setAba] = useState<string>('dados')
   const [editando, setEditando] = useState(false)
   const [remarcar, setRemarcar] = useState<Atendimento | null>(null)
+  const [retornoDe, setRetornoDe] = useState<Atendimento | null>(null)
 
   const paciente = todos.find((p) => p.id === Number(id))
 
@@ -140,7 +141,11 @@ export default function PacienteDetalhe() {
       </div>
 
       {emCurso && pode('clinica.ver') && (
-        <PainelAtendimento atendimento={emCurso} onIrParaEvolucao={() => setAba('evo')} />
+        <PainelAtendimento
+          atendimento={emCurso}
+          onIrParaEvolucao={() => setAba('evo')}
+          onConcluido={(a) => setRetornoDe(a)}
+        />
       )}
 
       {pendentes.length > 0 && (
@@ -274,7 +279,10 @@ export default function PacienteDetalhe() {
                     <b>
                       {fmtData(a.data)} às {a.hora}
                     </b>
-                    <span className="bd">{STATUS_LABEL[a.status]}</span>
+                    <span>
+                      {a.retornoDeId && <span className="bd" style={{ marginRight: 6 }}>Retorno</span>}
+                      <span className="bd">{STATUS_LABEL[a.status]}</span>
+                    </span>
                   </div>
                   <div className="chips" style={{ margin: '6px 0 4px' }}>
                     <span className="chip" style={{ fontWeight: 700 }}>
@@ -308,6 +316,7 @@ export default function PacienteDetalhe() {
 
       {editando && <PacienteForm paciente={p} onClose={() => setEditando(false)} />}
       {remarcar && <AgendamentoModal atendimento={remarcar} onClose={() => setRemarcar(null)} />}
+      {retornoDe && <AgendamentoModal retornoDe={retornoDe} onClose={() => setRetornoDe(null)} />}
 
       {atual === 'odonto' && <OdontogramaTab paciente={p} atendimento={emCurso} />}
       {atual === 'evo' && <EvolucaoTab paciente={p} atendimento={emCurso} />}

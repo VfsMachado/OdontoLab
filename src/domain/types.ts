@@ -123,6 +123,8 @@ export interface Atendimento {
   validadoEm?: string
   observacoes?: string
   motivoCancelamento?: string
+  /** Atendimento concluído do qual este é o retorno. */
+  retornoDeId?: number
 }
 
 // ---------------------------------------------------------------------------

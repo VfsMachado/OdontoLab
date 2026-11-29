@@ -31,7 +31,12 @@ import AcessoNegado from '../../components/AcessoNegado'
 import NovoAtendimentoModal from './NovoAtendimentoModal'
 import AgendamentoModal from './AgendamentoModal'
 
-function Cartao({ a }: { a: Atendimento }) {
+/** Executa a próxima ação; ao concluir, avisa a página para abrir o agendamento do retorno. */
+function executar(a: Atendimento, para: Atendimento['status'], onConcluido?: (a: Atendimento) => void) {
+  if (moverStatus(a.id, para) && para === 'CO') onConcluido?.(a)
+}
+
+function Cartao({ a, onConcluido }: { a: Atendimento; onConcluido: (a: Atendimento) => void }) {
   const navigate = useNavigate()
   const usuario = useUsuario()
   const pacientes = useStore((s) => s.pacientes)
@@ -60,7 +65,11 @@ function Cartao({ a }: { a: Atendimento }) {
     : null
   const podeProx = !!resProx?.ok
   // Em cadeira e envolvido, mas ainda faltam requisitos: mostra o que falta em vez de esconder o botão.
-  const envolvido = a.alunoId === usuario.id || a.supervisorId === usuario.id || usuario.perfil === 'ADMIN'
+  const envolvido =
+    a.alunoId === usuario.id ||
+    a.supervisorId === usuario.id ||
+    usuario.perfil === 'ADMIN' ||
+    usuario.perfil === 'RECEPCAO'
   const faltaParaConcluir =
     a.status === 'EM' && envolvido && pode(usuario, 'atendimento.concluir')
       ? pendenciasConclusao({ temEvolucao, temProcedimento: a.procedimentos.length > 0 })
@@ -87,6 +96,11 @@ function Cartao({ a }: { a: Atendimento }) {
         <span className="chip" style={{ fontWeight: 700 }}>
           {especialidade?.sigla ?? '—'}
         </span>
+        {a.retornoDeId && (
+          <span className="bd" style={{ fontSize: 10 }} title="Retorno de um atendimento anterior">
+            Retorno
+          </span>
+        )}
         {pendente && (
           <span className="bd warn" style={{ fontSize: 10 }} title="Conclusão aguardando o professor">
             <ShieldCheck size={11} /> Validar
@@ -109,11 +123,16 @@ function Cartao({ a }: { a: Atendimento }) {
 
       <div className="acts" onClick={(e) => e.stopPropagation()}>
         {prox && podeProx && (
-          <button className="sm p" onClick={() => moverStatus(a.id, prox.para)}>
+          <button className="sm p" onClick={() => executar(a, prox.para, onConcluido)}>
             {prox.rotulo}
           </button>
         )}
-        {prox?.para === 'CO' && !podeProx && faltaParaConcluir.length > 0 && (
+        {prox?.para === 'CO' && !podeProx && faltaParaConcluir.length > 0 && usuario.perfil === 'RECEPCAO' && (
+          <span className="mut" style={{ fontSize: 11 }} title="O aluno precisa registrar antes da conclusão">
+            Aguardando aluno: {faltaParaConcluir.join(' e ')}
+          </span>
+        )}
+        {prox?.para === 'CO' && !podeProx && faltaParaConcluir.length > 0 && usuario.perfil !== 'RECEPCAO' && (
           <button
             className="sm"
             title="Abrir o prontuário para registrar"
@@ -186,6 +205,7 @@ export default function AtendimentosPage() {
   const [tab, setTab] = useState<'all' | StatusAtendimento>('all')
   const [modal, setModal] = useState(false)
   const [remarcar, setRemarcar] = useState<Atendimento | null>(null)
+  const [retornoDe, setRetornoDe] = useState<Atendimento | null>(null)
   const [sobre, setSobre] = useState<StatusAtendimento | null>(null)
 
   if (!pode('agenda.ver')) return <AcessoNegado recurso="os atendimentos" />
@@ -277,7 +297,8 @@ export default function AtendimentosPage() {
                 onDrop={(e) => {
                   e.preventDefault()
                   setSobre(null)
-                  moverStatus(Number(e.dataTransfer.getData('text/plain')), s)
+                  const arrastado = atendimentos.find((x) => x.id === Number(e.dataTransfer.getData('text/plain')))
+                  if (arrastado) executar(arrastado, s, setRetornoDe)
                 }}
               >
                 <h3>
@@ -285,7 +306,7 @@ export default function AtendimentosPage() {
                   <span>{itens.length}</span>
                 </h3>
                 {itens.map((a) => (
-                  <Cartao key={a.id} a={a} />
+                  <Cartao key={a.id} a={a} onConcluido={setRetornoDe} />
                 ))}
                 {!itens.length && (
                   <div className="empty">
@@ -343,7 +364,7 @@ export default function AtendimentosPage() {
                     <td>
                       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                         {prox && executavel && (
-                          <button className="sm p" onClick={() => moverStatus(a.id, prox.para)}>
+                          <button className="sm p" onClick={() => executar(a, prox.para, setRetornoDe)}>
                             {prox.rotulo}
                           </button>
                         )}
@@ -378,6 +399,7 @@ export default function AtendimentosPage() {
 
       {modal && <NovoAtendimentoModal onClose={() => setModal(false)} />}
       {remarcar && <AgendamentoModal atendimento={remarcar} onClose={() => setRemarcar(null)} />}
+      {retornoDe && <AgendamentoModal retornoDe={retornoDe} onClose={() => setRetornoDe(null)} />}
     </>
   )
 }

@@ -98,8 +98,13 @@ export function validarTransicao(
     }
   }
 
+  // Professor e admin validam ao concluir; quando aluno ou recepção concluem, o
+  // atendimento fica aguardando o "de acordo" do professor supervisor.
   const pendenteValidacao =
-    para === 'CO' && ctx.ator.perfil === 'ALUNO' && POLITICAS.validacaoSupervisor === 'obrigatoria'
+    para === 'CO' &&
+    POLITICAS.validacaoSupervisor === 'obrigatoria' &&
+    ctx.ator.perfil !== 'PROFESSOR' &&
+    ctx.ator.perfil !== 'ADMIN'
 
   return { ok: true, pendenteValidacao }
 }

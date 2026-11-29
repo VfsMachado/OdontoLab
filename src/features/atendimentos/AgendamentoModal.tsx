@@ -10,7 +10,7 @@ import type { Atendimento } from '../../domain/types'
 import { pacientesVisiveis } from '../../domain/consultas'
 import { dentroDoEscopo } from '../../domain/perfis'
 import { criarAtendimento, editarAtendimento } from '../../lib/acoes'
-import { HOJE } from '../../lib/constants'
+import { HOJE, somarDias } from '../../lib/constants'
 import { useStore, useUsuario } from '../../lib/store'
 import { fmtData, minutos } from '../../lib/utils'
 import Modal, { Campo, Secao, focarPrimeiroErro } from '../../components/Modal'
@@ -18,11 +18,15 @@ import Modal, { Campo, Secao, focarPrimeiroErro } from '../../components/Modal'
 interface Props {
   /** Atendimento a remarcar; sem ele, é um novo agendamento. */
   atendimento?: Atendimento
+  /** Atendimento recém-concluído: abre já como "agendar retorno" dele. */
+  retornoDe?: Atendimento
   inicial?: { data?: string; hora?: string }
   onClose: () => void
 }
 
-export default function AgendamentoModal({ atendimento: a, inicial, onClose }: Props) {
+const SUGESTOES_RETORNO = [7, 15, 30]
+
+export default function AgendamentoModal({ atendimento: a, retornoDe: r, inicial, onClose }: Props) {
   const usuario = useUsuario()
   const pacientes = useStore((s) => s.pacientes)
   const usuarios = useStore((s) => s.usuarios)
@@ -36,11 +40,13 @@ export default function AgendamentoModal({ atendimento: a, inicial, onClose }: P
   const especialidadesOk = especialidades.filter((e) => e.ativa && dentroDoEscopo(usuario, e.id))
 
   const procAtual = a ? procedimentos.find((p) => p.nome === a.procedimentos[0] && p.especialidadeId === a.especialidadeId) : undefined
+  const base = a ?? r
   const [v, setV] = useState({
-    pacienteId: a ? String(a.pacienteId) : '',
-    especialidadeId: String(a?.especialidadeId ?? especialidadesOk[0]?.id ?? ''),
-    alunoId: a?.alunoId ? String(a.alunoId) : usuario.perfil === 'ALUNO' ? String(usuario.id) : '',
-    data: a?.data ?? inicial?.data ?? HOJE,
+    pacienteId: base ? String(base.pacienteId) : '',
+    especialidadeId: String(base?.especialidadeId ?? especialidadesOk[0]?.id ?? ''),
+    alunoId:
+      usuario.perfil === 'ALUNO' ? String(usuario.id) : base?.alunoId ? String(base.alunoId) : '',
+    data: a?.data ?? inicial?.data ?? (r ? somarDias(HOJE, 7) : HOJE),
     hora: a?.hora ?? inicial?.hora ?? '14:00',
     procedimentoId: procAtual ? String(procAtual.id) : '',
     observacoes: a?.observacoes ?? '',
@@ -75,9 +81,9 @@ export default function AgendamentoModal({ atendimento: a, inicial, onClose }: P
   }, [atendimentos, a?.id, v.data, v.hora, v.pacienteId, v.alunoId, duracao])
 
   const erros = {
-    pacienteId: !a && !v.pacienteId ? 'Escolha o paciente.' : null,
-    especialidadeId: !a && !v.especialidadeId ? 'Escolha a especialidade.' : null,
-    data: !v.data ? 'Informe a data.' : a && v.data < HOJE ? 'Escolha uma data a partir de hoje.' : null,
+    pacienteId: !base && !v.pacienteId ? 'Escolha o paciente.' : null,
+    especialidadeId: !base && !v.especialidadeId ? 'Escolha a especialidade.' : null,
+    data: !v.data ? 'Informe a data.' : (a || r) && v.data < HOJE ? 'Escolha uma data a partir de hoje.' : null,
     hora: !/^\d{2}:\d{2}$/.test(v.hora) ? 'Informe o horário.' : null,
   }
   const mostra = (k: keyof typeof erros) => (tentou ? erros[k] : null)
@@ -93,7 +99,7 @@ export default function AgendamentoModal({ atendimento: a, inicial, onClose }: P
     }
     const ok = a
       ? editarAtendimento(a.id, { ...comum, observacoes: v.observacoes })
-      : criarAtendimento({ ...comum, pacienteId: Number(v.pacienteId), especialidadeId: espId })
+      : criarAtendimento({ ...comum, pacienteId: Number(v.pacienteId), especialidadeId: espId, retornoDeId: r?.id })
     if (ok) onClose()
   }
 
@@ -105,11 +111,13 @@ export default function AgendamentoModal({ atendimento: a, inicial, onClose }: P
   return (
     <Modal
       largo
-      titulo={a ? 'Remarcar / editar agendamento' : 'Agendar atendimento'}
+      titulo={a ? 'Remarcar / editar agendamento' : r ? 'Atendimento concluído — agendar retorno' : 'Agendar atendimento'}
       subtitulo={
         a
           ? `Agendado para ${fmtData(a.data)} às ${a.hora}. Paciente e especialidade não mudam — para isso, cancele e agende de novo.`
-          : 'Campos com * são obrigatórios.'
+          : r
+            ? 'Combine a data com o paciente antes de ele sair. Se não houver retorno, clique em "Sem retorno".'
+            : 'Campos com * são obrigatórios.'
       }
       onClose={onClose}
       onSubmit={salvar}
@@ -121,22 +129,22 @@ export default function AgendamentoModal({ atendimento: a, inicial, onClose }: P
             </Link>
           )}
           <button type="button" onClick={onClose}>
-            Cancelar
+            {r ? 'Sem retorno' : 'Cancelar'}
           </button>
           <button className="p" type="submit">
-            <CalendarClock size={15} /> {a ? 'Salvar remarcação' : 'Confirmar agendamento'}
+            <CalendarClock size={15} /> {a ? 'Salvar remarcação' : r ? 'Agendar retorno' : 'Confirmar agendamento'}
           </button>
         </>
       }
     >
       <Secao titulo="Paciente e especialidade">
-        {a ? (
+        {base ? (
           <>
             <Campo rotulo="Paciente">
               <input value={paciente?.nome ?? '—'} disabled />
             </Campo>
             <Campo rotulo="Especialidade">
-              <input value={especialidades.find((e) => e.id === a.especialidadeId)?.nome ?? '—'} disabled />
+              <input value={especialidades.find((e) => e.id === base.especialidadeId)?.nome ?? '—'} disabled />
             </Campo>
           </>
         ) : (
@@ -183,8 +191,29 @@ export default function AgendamentoModal({ atendimento: a, inicial, onClose }: P
       </Secao>
 
       <Secao titulo="Quando e com quem">
-        <Campo rotulo="Data" obrigatorio erro={mostra('data')}>
-          <input type="date" value={v.data} min={a ? HOJE : undefined} onChange={set('data')} />
+        <Campo
+          rotulo="Data"
+          obrigatorio
+          erro={mostra('data')}
+          ajuda={
+            r ? (
+              <span className="atalhos-data">
+                Retorno em:
+                {SUGESTOES_RETORNO.map((dias) => (
+                  <button
+                    key={dias}
+                    type="button"
+                    className={`sm${v.data === somarDias(HOJE, dias) ? ' on' : ''}`}
+                    onClick={() => setV((x) => ({ ...x, data: somarDias(HOJE, dias) }))}
+                  >
+                    {dias} dias
+                  </button>
+                ))}
+              </span>
+            ) : undefined
+          }
+        >
+          <input type="date" value={v.data} min={a || r ? HOJE : undefined} onChange={set('data')} />
         </Campo>
         <Campo rotulo="Horário" obrigatorio erro={mostra('hora')} ajuda={`Duração prevista: ${duracao} min`}>
           <input type="time" value={v.hora} step={900} onChange={set('hora')} />

@@ -181,6 +181,9 @@ export function moverStatus(id: number, para: StatusAtendimento, motivo?: string
             supervisorId,
             iniciadoEm: para === 'EM' ? agora() : x.iniciadoEm,
             concluidoEm: para === 'CO' ? agora() : para === 'EM' ? undefined : x.concluidoEm,
+            // Professor/admin que concluem já deixam validado; aluno/recepção, não.
+            validadoPorId: para === 'CO' ? (r.pendenteValidacao ? undefined : ator.id) : x.validadoPorId,
+            validadoEm: para === 'CO' ? (r.pendenteValidacao ? undefined : agora()) : x.validadoEm,
             motivoCancelamento: para === 'CA' ? motivoLimpo : x.motivoCancelamento,
           },
     ),
@@ -246,6 +249,8 @@ export interface NovoAtendimento {
   data: string
   hora: string
   procedimentoId?: number
+  /** Retorno de um atendimento concluído (mesmo paciente e especialidade). */
+  retornoDeId?: number
 }
 
 interface AgendamentoOk {
@@ -314,6 +319,15 @@ export function criarAtendimento(d: NovoAtendimento): boolean {
   const r = validarAgendamento(s, ator, d)
   if (typeof r === 'string') return negar(r)
 
+  let retornoDeId: number | undefined
+  if (d.retornoDeId) {
+    const origem = s.atendimentos.find((x) => x.id === Number(d.retornoDeId))
+    if (!origem || origem.pacienteId !== d.pacienteId || origem.especialidadeId !== d.especialidadeId)
+      return negar('O retorno precisa ser do mesmo paciente e da mesma especialidade.')
+    retornoDeId = origem.id
+    if (String(d.data) < dataISO()) return negar('O retorno precisa ser a partir de hoje.')
+  }
+
   const id = nextId(s.atendimentos)
   setState((st) => ({
     atendimentos: [
@@ -331,11 +345,13 @@ export function criarAtendimento(d: NovoAtendimento): boolean {
         procedimentos: r.proc ? [r.proc.nome] : [],
         criadoPorId: ator.id,
         criadoEm: agora(),
+        retornoDeId,
       },
     ],
   }))
-  auditar('agenda.criar', 'atendimento', id, `${d.data} ${d.hora}`)
-  toast('Atendimento agendado.')
+  auditar('agenda.criar', 'atendimento', id, `${d.data} ${d.hora}${retornoDeId ? ` (retorno do #${retornoDeId})` : ''}`)
+  const [aa, mm, dd] = String(d.data).split('-')
+  toast(retornoDeId ? `Retorno agendado para ${dd}/${mm}/${aa} às ${d.hora}.` : 'Atendimento agendado.')
   return true
 }
 

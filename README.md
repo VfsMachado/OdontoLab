@@ -21,7 +21,7 @@ supervisão de professores, e cada aluno só enxerga a fatia da sua **especialid
 | Perfil | O que faz | O que não faz |
 |---|---|---|
 | **Administrador** | Tudo: usuários, especialidades, procedimentos, auditoria | — |
-| **Recepção** | Cadastra paciente, agenda, check-in, financeiro | Não vê odontograma, evolução, anexo nem documento |
+| **Recepção** | Cadastra paciente, agenda, remarca, check-in, conclui (após o aluno registrar procedimento e evolução) e agenda o retorno, financeiro | Não vê odontograma, evolução, anexo nem documento |
 | **Aluno** | Atende e puxa paciente da fila, preenche prontuário, anexa exames, emite documentos, agenda retorno | Não vê financeiro nem cadastro de pacientes/usuários |
 | **Professor** | Supervisiona, valida evolução/documentos e a conclusão do aluno | Não vê financeiro nem outras especialidades |
 
@@ -42,7 +42,13 @@ Agendado ──check-in (recepção)──► Fila de espera ──aluno puxa─
                                                                       └──► pendente de validação do professor
 ```
 
-- Concluir exige **procedimento + evolução** registrados.
+- Concluir exige **procedimento + evolução** registrados (o aluno registra no painel do prontuário).
+- Ao concluir, o sistema abre o **agendamento do retorno** já preenchido (mesmo paciente,
+  especialidade e aluno; atalhos de 7/15/30 dias). O retorno fica vinculado ao atendimento.
+- Quem conclui: aluno responsável, professor, admin e recepção. Professor/admin já validam ao
+  concluir; aluno/recepção deixam pendente para o professor.
+- Agendamentos podem ser **remarcados** enquanto estão "Agendado", sem choque de horário do
+  aluno ou do paciente.
 - Aluno só ocupa uma cadeira por vez.
 - Conclusão do aluno fica **aguardando validação** do supervisor (política configurável).
 - Professor pode validar ou reabrir para correção.

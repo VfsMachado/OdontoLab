@@ -15,9 +15,11 @@ interface Props {
   atendimento: Atendimento
   /** Leva o usuário à aba de evolução clínica. */
   onIrParaEvolucao: () => void
+  /** Chamado depois de concluir (para abrir o agendamento do retorno). */
+  onConcluido?: (a: Atendimento) => void
 }
 
-export default function PainelAtendimento({ atendimento: a, onIrParaEvolucao }: Props) {
+export default function PainelAtendimento({ atendimento: a, onIrParaEvolucao, onConcluido }: Props) {
   const usuario = useUsuario()
   const pode = usePode()
   const usuarios = useStore((s) => s.usuarios)
@@ -146,7 +148,9 @@ export default function PainelAtendimento({ atendimento: a, onIrParaEvolucao }: 
           className="p"
           disabled={!concluir.ok}
           title={concluir.ok ? 'Concluir atendimento' : concluir.motivo}
-          onClick={() => moverStatus(a.id, 'CO')}
+          onClick={() => {
+            if (moverStatus(a.id, 'CO')) onConcluido?.(a)
+          }}
         >
           <CheckCircle2 size={15} /> Concluir atendimento
         </button>
