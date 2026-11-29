@@ -1,0 +1,19 @@
+# Postgres local para desenvolvimento (opcional).
+#   docker compose up -d
+#   no .env: DATABASE_URL=postgres://odontolab:odontolab@localhost:5432/odontolab
+#   npm run db:setup && npm run dev
+services:
+  postgres:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: odontolab
+      POSTGRES_PASSWORD: odontolab
+      POSTGRES_DB: odontolab
+    ports:
+      - "5432:5432"
+    volumes:
+      - odontolab_pg:/var/lib/postgresql/data
+
+volumes:
+  odontolab_pg:

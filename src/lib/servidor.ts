@@ -176,6 +176,7 @@ function enfileirar(enviar: () => Promise<RespostaAcao>) {
         return
       }
       tratarErro(e)
+      if (e instanceof ErroApi && e.codigo === 'ENVIO') void sincronizar()
       if (e instanceof ErroApi && e.status === 0) {
         toast('Sem conexão com o servidor — a última alteração não foi salva.')
         void sincronizar()
@@ -188,11 +189,40 @@ export function enviarAcao(nome: string, args: unknown[]) {
   enfileirar(() => req<RespostaAcao>('POST', `acoes/${nome}`, { args }))
 }
 
+/**
+ * Anexo em 3 passos: o servidor registra e devolve uma URL de envio; o
+ * navegador manda o arquivo direto para o Storage (sem passar pela função
+ * serverless); o servidor confirma que o arquivo chegou.
+ */
 export function enviarAnexo(arquivo: File, dados: Record<string, unknown>) {
-  const fd = new FormData()
-  fd.append('dados', JSON.stringify(dados))
-  fd.append('arquivo', arquivo)
-  enfileirar(() => req<RespostaAcao>('POST', 'anexos', fd))
+  enfileirar(async () => {
+    const prep = await req<{ anexoId: number; envio: string }>('POST', 'anexos/preparar', {
+      dados,
+      arquivo: { name: arquivo.name, size: arquivo.size, type: arquivo.type },
+    })
+    const mesmoServidor = prep.envio.startsWith('api/')
+    const fd = new FormData()
+    fd.append('cacheControl', '3600')
+    // Mesmo formato do cliente oficial do Supabase (campo sem nome); localmente, "arquivo".
+    fd.append(mesmoServidor ? 'arquivo' : '', arquivo)
+    let enviado = false
+    try {
+      const r = await fetch(prep.envio, {
+        method: 'PUT',
+        body: fd,
+        credentials: mesmoServidor ? 'same-origin' : 'omit',
+        headers: mesmoServidor ? { 'X-OdontoLab': '1' } : {},
+      })
+      enviado = r.ok
+    } catch {
+      enviado = false
+    }
+    if (!enviado) {
+      await req('POST', `anexos/${prep.anexoId}/descartar`, {}).catch(() => undefined)
+      throw new ErroApi(422, 'ENVIO', 'Não foi possível enviar o arquivo. Tente novamente.', {})
+    }
+    return req<RespostaAcao>('POST', `anexos/${prep.anexoId}/confirmar`, {})
+  })
 }
 
 // ---------------------------------------------------------------------------

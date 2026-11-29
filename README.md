@@ -118,34 +118,31 @@ npm install
 npm run dev        # API (porta 3333) + tela (http://localhost:5173)
 ```
 
-Uso no dia a dia (uma porta só, sem Vite):
+Sem configurar nada, os dados ficam num arquivo local (`data/`). Para usar o **Supabase**,
+copie `.env.example` para `.env`, preencha e rode `npm run db:setup`
+(passo a passo completo em [`docs/DEPLOY.md`](docs/DEPLOY.md)).
 
 ```bash
-npm run build      # compila a tela em dist/
-npm start          # http://localhost:3333
+npm test             # regras de domínio + corte por perfil + motor do servidor
+npm run typecheck    # tipos do front e do servidor
+npm start            # compila a tela e abre tudo em http://localhost:3333
+npm run db:setup     # cria tabelas/bucket e dados iniciais (não apaga nada)
+npm run db:reset     # apaga e recria tudo
+npm run vercel-build # gera o pacote de deploy da Vercel (.vercel/output)
 ```
 
-Outros comandos:
+Postgres local opcional: `docker compose up -d` (ver `docker-compose.yml`).
 
-```bash
-npm test           # regras de domínio + corte por perfil + motor do servidor
-npm run typecheck  # tipos do front e do servidor
-npm run db:reset   # apaga data/ e recria o banco de demonstração
-```
+### Deploy
 
-Na primeira execução o servidor cria `data/odontolab.json` com os dados de demonstração
-**trazidos para a data de hoje**. Para começar com o sistema **limpo** (só especialidades,
-procedimentos e um administrador com senha provisória exibida no terminal):
+**Vercel + Supabase** — ver [`docs/DEPLOY.md`](docs/DEPLOY.md). A API é sem estado
+(cada requisição lê o banco, aplica a regra e grava só o que mudou, com trava no Postgres),
+então roda como função serverless; anexos vão direto para um bucket privado do Storage.
 
-```powershell
-# PowerShell
-$env:ODONTOLAB_SEED="vazio"; npm run db:reset
-```
+> ⚠️ `.env` e a pasta `data/` contêm segredos e dados de pacientes: estão no `.gitignore` e
+> **não devem ir para o GitHub**.
 
-### Configuração (variáveis de ambiente, todas opcionais)
-
-| Variável | Padrão | Para quê |
-|---|---|---|
+---|---|---|
 | `PORT` | `3333` | Porta do servidor |
 | `HOST` | `127.0.0.1` | Use `0.0.0.0` para acessar de outros PCs da clínica |
 | `ODONTOLAB_SEED` | `demo` | `vazio` = sem dados de exemplo |
@@ -157,9 +154,7 @@ $env:ODONTOLAB_SEED="vazio"; npm run db:reset
 > ⚠️ A pasta `data/` contém dados de pacientes e hashes de senha: está no `.gitignore` e
 > **não deve ir para o GitHub**. Faça backup copiando a pasta inteira.
 
-Deploy: o GitHub Pages só hospeda arquivos estáticos, então a versão publicada lá mostra a
-tela de login mas não tem servidor para autenticar. Para uso real, rode `npm start` em um
-computador da clínica (ou em um serviço com Node, como Render/Railway).
+
 
 ---
 
@@ -189,13 +184,20 @@ src/
 ├── App.tsx                 # login → troca de senha → sistema com navegação por permissão
 └── index.css               # design system
 server/
-├── index.ts                # Express: rotas de sessão, ações, anexos e front compilado
+├── app.ts                  # API Express: sessão, ações, anexos (sem estado)
+├── index.ts                # servidor local (npm run dev / npm start)
+├── vercel.ts               # entrada da função serverless
 ├── auth.ts                 # cookie JWT, CSRF, limite de tentativas
 ├── motor.ts                # executa as ações de api.ts com o ator da sessão
-├── banco.ts                # persistência JSON atômica + credenciais (bcrypt)
-├── datas.ts                # traz o seed para a data de hoje
-├── config.ts               # variáveis de ambiente
-└── reset.ts                # npm run db:reset
+├── repositorio.ts          # contrato de persistência
+├── banco-pg.ts             # PostgreSQL/Supabase (transação + trava)
+├── banco.ts                # arquivo JSON local (desenvolvimento)
+├── armazenamento.ts        # anexos: Supabase Storage ou pasta local
+├── semente.ts / datas.ts   # dados iniciais (demo trazida para hoje / vazio)
+├── setup.ts / reset.ts     # npm run db:setup / db:reset
+└── config.ts               # variáveis de ambiente
+supabase/schema.sql         # tabelas (schema odontolab, RLS ligado)
+scripts/vercel-build.mjs    # monta .vercel/output (tela + função /api)
 docs/
 ├── DOMINIO.md              # regras, perfis, decisões abertas, LGPD
 ├── modelo-dados.sql        # DDL Postgres + RLS
@@ -222,7 +224,8 @@ anexo (DICOM).
 - [x] Autenticação real (bcrypt + JWT em cookie httpOnly), senha provisória e auditoria de acesso
 - [x] Corte de dados por perfil/especialidade no servidor
 - [x] Anexos gravados no servidor com acesso controlado e auditado
-- [ ] Trocar o arquivo JSON por PostgreSQL (`docs/modelo-dados.sql`) com RLS
+- [x] PostgreSQL (Supabase) + Storage privado, API sem estado pronta para Vercel
+- [ ] Migrar do modelo jsonb para o relacional completo (`docs/modelo-dados.sql`)
 - [ ] Edição de paciente, cancelamento com motivo e "esqueci minha senha" por e-mail
 - [ ] Storage privado para anexos com URL assinada e log de acesso
 - [ ] Geração de PDF no servidor (prescrição, atestado, relatório)

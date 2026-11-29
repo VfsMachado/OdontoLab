@@ -86,3 +86,19 @@ export function executarAcao(usuarioId: number, nome: NomeAcao, args: unknown[])
 }
 
 export const dadosAtuais = () => extrairDados(getState())
+
+/**
+ * Carrega `dados`, executa `fn` como `usuarioId` e devolve o resultado e os
+ * dados depois da ação — tudo SÍNCRONO, então requisições simultâneas no
+ * mesmo processo nunca enxergam o estado uma da outra.
+ */
+export function rodar<T>(dados: Dados, usuarioId: number, fn: () => T): Execucao<T> & { depois: Dados } {
+  iniciarEstado(dados)
+  const exec = executarComo(usuarioId, fn)
+  return { ...exec, depois: dadosAtuais() }
+}
+
+export function rodarAcao(dados: Dados, usuarioId: number, nome: NomeAcao, args: unknown[]) {
+  const fn = ACOES[nome] as (...a: unknown[]) => unknown
+  return rodar(dados, usuarioId, () => fn(...args))
+}

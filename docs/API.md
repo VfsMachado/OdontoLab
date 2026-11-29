@@ -4,7 +4,7 @@ Rascunho do backend alvo. Espelha `src/domain/contratos.ts` e as ações já imp
 `src/lib/api.ts`. Enquanto não existe servidor, o front usa o adaptador em memória com a
 **mesma semântica**.
 
-## O que já está implementado (v1.1)
+## O que já está implementado (v1.2)
 
 O servidor (`server/`) expõe hoje um conjunto enxuto de rotas que reaproveita **as mesmas
 funções de regra** do front (`src/lib/api.ts`):
@@ -18,8 +18,11 @@ funções de regra** do front (`src/lib/api.ts`):
 | POST | `/api/v1/auth/senha` | `{ atual, nova }` — troca a própria senha |
 | GET | `/api/v1/estado` | Dados já filtrados para o perfil (ver `src/lib/visibilidade.ts`) |
 | POST | `/api/v1/acoes/:nome` | `{ args: [...] }` — executa uma ação da lista branca de `server/motor.ts` |
-| POST | `/api/v1/anexos` | multipart: `arquivo` + `dados` (JSON) |
-| GET | `/api/v1/anexos/:id/arquivo` | Arquivo, com checagem de escopo e auditoria |
+| POST | `/api/v1/anexos/preparar` | `{ dados, arquivo: {name,size,type} }` → registra e devolve URL de envio |
+| PUT | *(URL devolvida)* | Navegador envia o arquivo direto ao Supabase Storage |
+| POST | `/api/v1/anexos/:id/confirmar` | Confere que o arquivo chegou e libera o anexo |
+| POST | `/api/v1/anexos/:id/descartar` | Remove o registro se o envio falhou |
+| GET | `/api/v1/anexos/:id/arquivo` | Checa escopo, audita e redireciona para link temporário (5 min) |
 
 Toda escrita exige o cabeçalho `X-OdontoLab: 1` (proteção CSRF). Ações recusadas pela regra
 respondem `422` com `{ erro, estado }` — o front volta ao estado oficial.
