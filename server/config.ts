@@ -8,8 +8,8 @@ import { fileURLToPath } from 'node:url'
 
 carregarEnv({ quiet: true })
 
-// Datas do sistema seguem a hora da clínica (o domínio grava `AAAA-MM-DDTHH:mm` local).
-process.env.TZ ||= 'America/Bahia'
+// Datas do sistema usam o fuso da clínica explicitamente (ver FUSO em src/lib/constants.ts),
+// então funcionam igual no seu PC e na Vercel (que roda em UTC).
 
 const raiz = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const env = process.env

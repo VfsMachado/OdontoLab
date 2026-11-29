@@ -1,7 +1,7 @@
 // Dados iniciais do banco: demonstração (seed trazido para hoje) ou vazio.
 import bcrypt from 'bcryptjs'
 import { randomBytes } from 'node:crypto'
-import { DATA_BASE_SEED } from '../src/lib/constants'
+import { DATA_BASE_SEED, agoraISO, dataISO, diasEntre } from '../src/lib/constants'
 import { CHAVES_DADOS, dadosVazios } from '../src/lib/estado'
 import type { Dados } from '../src/lib/estado'
 import * as seed from '../src/lib/seed'
@@ -17,13 +17,7 @@ export interface BancoInicial {
   credenciais: Credencial[]
 }
 
-function diasDesdeBase(): number {
-  const [a, m, d] = DATA_BASE_SEED.split('-').map(Number)
-  const base = new Date(a, m - 1, d)
-  const hoje = new Date()
-  const h = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate())
-  return Math.round((h.getTime() - base.getTime()) / 86_400_000)
-}
+const diasDesdeBase = () => diasEntre(DATA_BASE_SEED, dataISO())
 
 export function bancoInicial(modo: 'demo' | 'vazio' = CONFIG.seed): BancoInicial {
   const agora = new Date().toISOString()
@@ -58,7 +52,7 @@ export function bancoInicial(modo: 'demo' | 'vazio' = CONFIG.seed): BancoInicial
       perfil: 'ADMIN',
       ativo: true,
       especialidadeIds: [],
-      criadoEm: agora.slice(0, 16),
+      criadoEm: agoraISO(),
     },
   ]
   const senha = randomBytes(6).toString('base64url')

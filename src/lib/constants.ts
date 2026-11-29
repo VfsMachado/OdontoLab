@@ -2,20 +2,52 @@ import type { Condicao, Face, TipoAnexo, TipoDocumento } from '../domain/types'
 
 const dois = (n: number) => String(n).padStart(2, '0')
 
-/** Data local `AAAA-MM-DD` (hora da clínica). */
+/** Fuso da clínica. Datas e horários do sistema são sempre registrados nele. */
+export const FUSO = 'America/Bahia'
+
+const formatador = new Intl.DateTimeFormat('en-CA', {
+  timeZone: FUSO,
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+})
+
+/** Partes da data/hora no fuso da clínica — independe do fuso do servidor (a Vercel roda em UTC). */
+function noFuso(d: Date) {
+  const p: Record<string, string> = {}
+  for (const x of formatador.formatToParts(d)) p[x.type] = x.value
+  return p
+}
+
+/** Data `AAAA-MM-DD` no fuso da clínica. */
 export function dataISO(d: Date = new Date()): string {
-  return `${d.getFullYear()}-${dois(d.getMonth() + 1)}-${dois(d.getDate())}`
+  const p = noFuso(d)
+  return `${p.year}-${p.month}-${p.day}`
 }
 
-/** Timestamp local `AAAA-MM-DDTHH:mm`. */
+/** Timestamp `AAAA-MM-DDTHH:mm` no fuso da clínica. */
 export function agoraISO(d: Date = new Date()): string {
-  return `${dataISO(d)}T${dois(d.getHours())}:${dois(d.getMinutes())}`
+  const p = noFuso(d)
+  return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`
 }
 
-/** Soma dias a uma data `AAAA-MM-DD`. */
+/** Soma dias a uma data `AAAA-MM-DD` (aritmética de calendário, sem fuso). */
 export function somarDias(data: string, dias: number): string {
   const [a, m, d] = data.split('-').map(Number)
-  return dataISO(new Date(a, m - 1, d + dias))
+  const t = new Date(Date.UTC(a, m - 1, d + dias))
+  return `${t.getUTCFullYear()}-${dois(t.getUTCMonth() + 1)}-${dois(t.getUTCDate())}`
+}
+
+/** Diferença em dias entre duas datas `AAAA-MM-DD`. */
+export function diasEntre(de: string, ate: string): number {
+  const u = (s: string) => {
+    const [a, m, d] = s.split('-').map(Number)
+    return Date.UTC(a, m - 1, d)
+  }
+  return Math.round((u(ate) - u(de)) / 86_400_000)
 }
 
 /**
