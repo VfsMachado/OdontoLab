@@ -32,6 +32,8 @@ export type Acao =
   | 'paciente.ver'
   | 'paciente.criar'
   | 'paciente.editar'
+  | 'paciente.arquivar'
+  | 'paciente.exportar'
   | 'agenda.ver'
   | 'agenda.criar'
   | 'agenda.checkin'
@@ -68,6 +70,8 @@ export const PERMISSOES: Record<Perfil, Acao[]> = {
     'paciente.ver',
     'paciente.criar',
     'paciente.editar',
+    'paciente.arquivar',
+    'paciente.exportar',
     'agenda.ver',
     'agenda.criar',
     'agenda.checkin',

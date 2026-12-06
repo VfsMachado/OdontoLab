@@ -17,6 +17,8 @@ interface Props {
   paciente: Paciente
   usuarios: Usuario[]
   especialidade?: string
+  /** Número do documento que retificou este (o original sai marcado). */
+  substituidoPor?: string
 }
 
 const MESES = [
@@ -29,7 +31,7 @@ function dataExtenso(iso: string) {
   return `${d} de ${MESES[m - 1]} de ${a}`
 }
 
-export function FolhaDocumento({ doc, paciente, usuarios, especialidade }: Props) {
+export function FolhaDocumento({ doc, paciente, usuarios, especialidade, substituidoPor }: Props) {
   const pessoa = (id?: number) => usuarios.find((u) => u.id === id)
   const autor = pessoa(doc.emitidoPorId)
   const validador = pessoa(doc.validadoPorId)
@@ -37,7 +39,11 @@ export function FolhaDocumento({ doc, paciente, usuarios, especialidade }: Props
 
   return (
     <article className="folha">
-      {!valido && <div className="folha-marca">SEM VALIDAÇÃO DO SUPERVISOR</div>}
+      {substituidoPor ? (
+        <div className="folha-marca">RETIFICADO · VER {substituidoPor}</div>
+      ) : (
+        !valido && <div className="folha-marca">SEM VALIDAÇÃO DO SUPERVISOR</div>
+      )}
 
       <header className="folha-cab">
         <div className="folha-logo" aria-hidden>
@@ -104,6 +110,8 @@ export function FolhaDocumento({ doc, paciente, usuarios, especialidade }: Props
       <p className="folha-rodape">
         Documento {doc.numero} gerado pelo sistema OdontoLab.
         {!valido && ' Sem a validação do professor supervisor este documento não tem validade.'}
+        {doc.retificaId && doc.motivo && ` Retificação — motivo: ${doc.motivo}.`}
+        {substituidoPor && ` Substituído pelo documento ${substituidoPor}.`}
       </p>
     </article>
   )

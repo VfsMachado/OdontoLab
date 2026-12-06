@@ -27,6 +27,8 @@ export const criarAtendimento = sincronizada('criarAtendimento', regras.criarAte
 export const editarAtendimento = sincronizada('editarAtendimento', regras.editarAtendimento)
 export const criarPaciente = sincronizada('criarPaciente', regras.criarPaciente)
 export const editarPaciente = sincronizada('editarPaciente', regras.editarPaciente)
+export const arquivarPaciente = sincronizada('arquivarPaciente', regras.arquivarPaciente)
+export const reativarPaciente = sincronizada('reativarPaciente', regras.reativarPaciente)
 export const editarUsuario = sincronizada('editarUsuario', regras.editarUsuario)
 export const registrarProcedimento = sincronizada('registrarProcedimento', regras.registrarProcedimento)
 export const removerProcedimento = sincronizada('removerProcedimento', regras.removerProcedimento)
@@ -39,8 +41,10 @@ export const criarProcedimento = sincronizada('criarProcedimento', regras.criarP
 export const registrarCondicao = sincronizada('registrarCondicao', regras.registrarCondicao)
 export const salvarEvolucao = sincronizada('salvarEvolucao', regras.salvarEvolucao)
 export const validarEvolucao = sincronizada('validarEvolucao', regras.validarEvolucao)
+export const retificarEvolucao = sincronizada('retificarEvolucao', regras.retificarEvolucao)
 export const emitirDocumento = sincronizada('emitirDocumento', regras.emitirDocumento)
 export const validarDocumento = sincronizada('validarDocumento', regras.validarDocumento)
+export const retificarDocumento = sincronizada('retificarDocumento', regras.retificarDocumento)
 export const criarOrcamento = sincronizada('criarOrcamento', regras.criarOrcamento)
 export const decidirOrcamento = sincronizada('decidirOrcamento', regras.decidirOrcamento)
 export const pagarParcela = sincronizada('pagarParcela', regras.pagarParcela)
@@ -65,4 +69,4 @@ export function anexarArquivo(d: {
   return ok
 }
 
-export { atendimentoEmCursoDo, especialidadeDoContexto, SENHA_MIN } from './api'
+export { atendimentoEmCursoDo, especialidadeDoContexto, MOTIVO_MIN, SENHA_MIN } from './api'

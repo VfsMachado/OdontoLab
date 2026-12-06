@@ -45,7 +45,8 @@ export default function AgendaPage() {
     <>
       <div className="top">
         <div>
-          <h2>Agenda Semanal</h2>
+          <span className="sobrelinha">Agenda</span>
+          <h2>Semana da clínica</h2>
           <span className="mut">
             Grade por especialidade e aluno
             {usuario.perfil !== 'ADMIN' && usuario.perfil !== 'RECEPCAO'

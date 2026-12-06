@@ -56,20 +56,30 @@ Agendado ──check-in (recepção)──► Fila de espera ──aluno puxa─
 - Conclusão do aluno fica **aguardando validação** do supervisor (política configurável).
 - Professor pode validar ou reabrir para correção.
 
+### Prontuário só-acréscimo (v1.4)
+
+- **Salvar é assinar:** evolução, odontograma e documento ficam travados. Ninguém edita nem apaga, nem o admin.
+- **Correção é adendo:** o original continua visível e o adendo traz o motivo. Documento retificado ganha número novo.
+- **Trilha de acesso:** o conteúdo clínico só sai do servidor quando alguém abre a ficha, e cada abertura fica registrada.
+- **Três camadas:** regra de negócio, checagem antes de gravar e gatilhos no Postgres.
+- **LGPD:** arquivar em vez de apagar (prontuário guardado 20 anos) e "Baixar dados" do paciente.
+
+Detalhes em [`docs/PRONTUARIO.md`](docs/PRONTUARIO.md).
+
 ### Módulos
 
 - **Atendimentos** — Kanban e lista, indicadores do dia, validação pendente.
 - **Agenda semanal** — grade por especialidade, clique para agendar, retorno na hora.
 - **Pacientes** — cadastro, anamnese, alergias, histórico escopado.
 - **Odontograma** — arcadas permanente/decídua, faces, legenda, histórico por especialidade.
-- **Evolução clínica** — registro com autor, validação e pendência.
+- **Evolução clínica** — registro assinado, adendo com motivo, co-assinatura do professor.
 - **Anexos** — radiografia, tomografia, foto e documento; metadados LGPD.
 - **Documentos** — prescrição, atestado e relatório com numeração sequencial e assinatura
   do professor.
 - **Financeiro** — parcelas, orçamentos e baixa de pagamento (recepção/admin).
 - **Equipe & Acessos** — usuários, especialidades, supervisor, ativação.
 - **Especialidades** e **Procedimentos** — eixo de permissão e catálogo.
-- **Auditoria** — trilha de quem fez o quê.
+- **Auditoria** — trilha de quem fez o quê, inclusive quem abriu cada prontuário.
 
 ---
 
@@ -112,7 +122,7 @@ aviso de "atendimento em outra especialidade".
 ## 🛠️ Tecnologias
 
 - React 18.3 + TypeScript 5.6
-- Vite 6 + Tailwind CSS v4 (design system próprio, tema claro/escuro)
+- Vite 6 + Tailwind CSS v4 (visual inspirado no Pulso: canvas frio, cartões brancos, azul como única cor de ação, Manrope; tema claro por padrão e escuro opcional)
 - Lucide React (ícones) e React Router 6
 - Estado reativo minimalista com `useSyncExternalStore`
 

@@ -19,6 +19,7 @@ export default function EspecialidadesPage() {
     <>
       <div className="top">
         <div>
+          <span className="sobrelinha">Gestão</span>
           <h2>Especialidades</h2>
           <span className="mut">
             Eixo de permissão do sistema: define escopo de aluno, agenda, prontuário e anexos

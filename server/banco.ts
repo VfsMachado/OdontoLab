@@ -7,7 +7,7 @@ import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { CHAVES_DADOS, dadosVazios } from '../src/lib/estado'
 import type { Dados } from '../src/lib/estado'
 import { ARQ_BANCO, garantirPastasLocais } from './config'
-import { COLECOES_VERSIONADAS } from './repositorio'
+import { COLECOES_VERSIONADAS, exigirProntuarioIntacto } from './repositorio'
 import type { Contexto, Credencial, Repositorio } from './repositorio'
 import { bancoInicial } from './semente'
 
@@ -63,6 +63,7 @@ function contexto(a: Arquivo, colecoes?: (keyof Dados)[]): Contexto {
   return {
     dados: atual,
     async salvar(novos) {
+      exigirProntuarioIntacto(atual, novos)
       const ja = new Set(atual.auditoria)
       const eventos = novos.auditoria.filter((e) => !ja.has(e)).reverse()
       let proximo = a.dados.auditoria.reduce((m, e) => Math.max(m, e.id), 0)
@@ -105,9 +106,15 @@ export function repositorioJson(): Repositorio {
     async versao() {
       return abrir().versao ?? 0
     },
-    async auditoria({ antesDe, limite }) {
+    async auditoria({ antesDe, limite, entidade, entidadeId, acoes }) {
       return abrir()
-        .dados.auditoria.filter((e) => antesDe === undefined || e.id < antesDe)
+        .dados.auditoria.filter(
+          (e) =>
+            (antesDe === undefined || e.id < antesDe) &&
+            (entidade === undefined || e.entidade === entidade) &&
+            (entidadeId === undefined || String(e.entidadeId) === String(entidadeId)) &&
+            (!acoes || acoes.includes(e.acao)),
+        )
         .slice(0, Math.min(Math.max(limite, 1), 500))
     },
     async falhas(chave) {

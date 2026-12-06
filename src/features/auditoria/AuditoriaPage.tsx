@@ -7,7 +7,14 @@ import { usePode, useStore } from '../../lib/store'
 
 const POR_PAGINA = 100
 
-const ACAO_LABEL: Record<string, string> = {
+export const ACAO_LABEL: Record<string, string> = {
+  'prontuario.acesso': 'Prontuário aberto',
+  'clinica.adendo': 'Adendo de retificação',
+  'clinica.odontograma.correcao': 'Correção no odontograma',
+  'documento.retificar': 'Documento retificado',
+  'paciente.exportar': 'Dados do paciente exportados (LGPD)',
+  'paciente.arquivar': 'Paciente arquivado',
+  'paciente.reativar': 'Paciente reativado',
   'atendimento.status': 'Mudança de status',
   'atendimento.reabrir': 'Reabertura de atendimento',
   'clinica.validar': 'Validação clínica',
@@ -74,7 +81,8 @@ export default function AuditoriaPage() {
     <>
       <div className="top">
         <div>
-          <h2>Trilha de Auditoria</h2>
+          <span className="sobrelinha">Gestão</span>
+          <h2>Trilha de auditoria</h2>
           <span className="mut">
             Registro de acesso e alteração em dado de saúde — exigência de LGPD e de clínica-escola
           </span>

@@ -36,6 +36,13 @@ export const POLITICAS = {
   exigirEvolucaoParaConcluir: true,
   exigirProcedimentoParaConcluir: true,
 
+  /**
+   * LGPD + guarda de prontuário: paciente nunca é apagado. "Remover" vira
+   * arquivar (some das listas e da agenda), e o prontuário fica guardado por
+   * este prazo a partir do último registro (Lei 13.787/2018: mínimo de 20 anos).
+   */
+  retencaoProntuarioAnos: 20,
+
   /** Q7 — Anexos: limite e tipos aceitos (DICOM de tomografia é binário). */
   anexos: {
     limiteMb: 25,

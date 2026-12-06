@@ -25,6 +25,8 @@ export const ACOES = {
   editarAtendimento: acoes.editarAtendimento,
   criarPaciente: acoes.criarPaciente,
   editarPaciente: acoes.editarPaciente,
+  arquivarPaciente: acoes.arquivarPaciente,
+  reativarPaciente: acoes.reativarPaciente,
   editarUsuario: acoes.editarUsuario,
   registrarProcedimento: acoes.registrarProcedimento,
   removerProcedimento: acoes.removerProcedimento,
@@ -37,8 +39,10 @@ export const ACOES = {
   registrarCondicao: acoes.registrarCondicao,
   salvarEvolucao: acoes.salvarEvolucao,
   validarEvolucao: acoes.validarEvolucao,
+  retificarEvolucao: acoes.retificarEvolucao,
   emitirDocumento: acoes.emitirDocumento,
   validarDocumento: acoes.validarDocumento,
+  retificarDocumento: acoes.retificarDocumento,
   criarOrcamento: acoes.criarOrcamento,
   decidirOrcamento: acoes.decidirOrcamento,
   pagarParcela: acoes.pagarParcela,
@@ -49,7 +53,7 @@ export type NomeAcao = keyof typeof ACOES
 export const ehAcao = (nome: string): nome is NomeAcao => Object.hasOwn(ACOES, nome)
 
 export function iniciarEstado(dados: Dados) {
-  substituirEstado({ ...dados, sessao: null, fase: 'pronto', aviso: null, theme: 'dark', toast: null })
+  substituirEstado({ ...dados, sessao: null, fase: 'pronto', aviso: null, theme: 'light', toast: null, prontuario: null })
 }
 
 export interface Execucao<T> {

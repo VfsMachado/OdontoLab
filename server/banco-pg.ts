@@ -11,7 +11,7 @@ import pg from 'pg'
 import { CHAVES_DADOS, dadosVazios } from '../src/lib/estado'
 import type { Dados } from '../src/lib/estado'
 import { CONFIG } from './config'
-import { COLECOES_DECRESCENTES, COLECOES_VERSIONADAS } from './repositorio'
+import { COLECOES_DECRESCENTES, COLECOES_VERSIONADAS, exigirProntuarioIntacto } from './repositorio'
 import type { Contexto, Credencial, Repositorio } from './repositorio'
 
 let pool: pg.Pool | undefined
@@ -122,6 +122,7 @@ function contexto(c: Cliente, dados: Dados): Contexto {
   return {
     dados,
     async salvar(novos) {
+      exigirProntuarioIntacto(atual, novos)
       await gravarDiferencas(c, atual, novos)
       atual = novos
     },
@@ -170,7 +171,7 @@ export function repositorioPg(): Repositorio {
       )
       return Number(rows[0]?.valor ?? 0)
     },
-    async auditoria({ antesDe, limite }) {
+    async auditoria({ antesDe, limite, entidade, entidadeId, acoes }) {
       const { rows } = await obterPool().query<{
         id: string
         em: string
@@ -181,8 +182,18 @@ export function repositorioPg(): Repositorio {
         detalhe: string | null
       }>(
         `select id, em, usuario_id, acao, entidade, entidade_id, detalhe from odontolab.auditoria
-         where ($1::bigint is null or id < $1) order by id desc limit $2`,
-        [antesDe ?? null, Math.min(Math.max(limite, 1), 500)],
+         where ($1::bigint is null or id < $1)
+           and ($3::text is null or entidade = $3)
+           and ($4::text is null or entidade_id = $4)
+           and ($5::text[] is null or acao = any($5))
+         order by id desc limit $2`,
+        [
+          antesDe ?? null,
+          Math.min(Math.max(limite, 1), 500),
+          entidade ?? null,
+          entidadeId === undefined ? null : String(entidadeId),
+          acoes ?? null,
+        ],
       )
       return rows.map((r) => ({
         id: Number(r.id),

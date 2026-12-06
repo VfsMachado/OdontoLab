@@ -1,8 +1,8 @@
 import { useCallback, useState } from 'react'
-import { FileCheck2, FileText, Pill, Printer, ShieldCheck, Stamp } from 'lucide-react'
+import { FileCheck2, FilePen, FileText, Lock, Pill, Printer, ShieldCheck, Stamp } from 'lucide-react'
 import type { Atendimento, Documento, Paciente, TipoDocumento } from '../../domain/types'
 import { dentroDoEscopo } from '../../domain/perfis'
-import { emitirDocumento, validarDocumento } from '../../lib/acoes'
+import { MOTIVO_MIN, emitirDocumento, retificarDocumento, validarDocumento } from '../../lib/acoes'
 import { TIPO_DOCUMENTO_LABEL } from '../../lib/constants'
 import { usePode, useStore, useUsuario } from '../../lib/store'
 import { fmtData } from '../../lib/utils'
@@ -73,6 +73,9 @@ export default function DocumentosTab({
   )
   const [preview, setPreview] = useState<Documento | null>(null)
   const [imprimindo, setImprimindo] = useState(false)
+  const [retificando, setRetificando] = useState<Documento | null>(null)
+  const [retMotivo, setRetMotivo] = useState('')
+  const [retTexto, setRetTexto] = useState('')
   const fimImpressao = useCallback(() => setImprimindo(false), [])
 
   const lista = documentos
@@ -212,6 +215,73 @@ export default function DocumentosTab({
                     <span className="bd warn">aguardando professor</span>
                   )}
                 </div>
+                {(() => {
+                  const sucessor = documentos.find((x) => x.retificaId === d.id)
+                  const anterior = d.retificaId ? documentos.find((x) => x.id === d.retificaId) : undefined
+                  return (
+                    <>
+                      {sucessor && (
+                        <p className="nota">
+                          <Lock size={11} /> Retificado por {sucessor.numero}. Este original fica guardado como foi emitido.
+                        </p>
+                      )}
+                      {anterior && (
+                        <p className="nota">
+                          Retifica {anterior.numero}
+                          {d.motivo ? ` · motivo: ${d.motivo}` : ''}
+                        </p>
+                      )}
+                      {!sucessor &&
+                        (d.emitidoPorId === usuario.id || pode('documento.validar')) &&
+                        pode('documento.emitir') &&
+                        retificando?.id !== d.id && (
+                          <button
+                            className="sm"
+                            onClick={() => {
+                              setRetificando(d)
+                              setRetTexto(d.conteudo)
+                              setRetMotivo('')
+                            }}
+                          >
+                            <FilePen size={12} /> Retificar
+                          </button>
+                        )}
+                      {retificando?.id === d.id && (
+                        <div className="adendo-form">
+                          <label className="campo">
+                            <span>Motivo da retificação</span>
+                            <input
+                              value={retMotivo}
+                              onChange={(e) => setRetMotivo(e.target.value)}
+                              maxLength={300}
+                              placeholder="Ex.: posologia digitada errada"
+                            />
+                          </label>
+                          <textarea rows={5} value={retTexto} onChange={(e) => setRetTexto(e.target.value)} />
+                          <div className="acts">
+                            <button
+                              className="p sm"
+                              disabled={retMotivo.trim().length < MOTIVO_MIN || !retTexto.trim()}
+                              onClick={() => {
+                                const novo = retificarDocumento(d.id, retTexto, retMotivo)
+                                if (novo) {
+                                  setRetificando(null)
+                                  setPreview(novo)
+                                }
+                              }}
+                            >
+                              <FileCheck2 size={12} /> Emitir retificação
+                            </button>
+                            <button className="sm" onClick={() => setRetificando(null)}>
+                              Cancelar
+                            </button>
+                          </div>
+                          <p className="nota">Sai com número novo. O original não é alterado.</p>
+                        </div>
+                      )}
+                    </>
+                  )
+                })()}
                 <div className="acts" style={{ marginTop: 0 }}>
                   <button className="sm" onClick={() => setPreview(d)}>
                     Visualizar
@@ -246,6 +316,7 @@ export default function DocumentosTab({
                 paciente={paciente}
                 usuarios={usuarios}
                 especialidade={especialidades.find((e) => e.id === doc.especialidadeId)?.nome}
+                substituidoPor={documentos.find((x) => x.retificaId === doc.id)?.numero}
               />
             </div>
             <div style={{ marginTop: 12, display: 'flex', justifyContent: 'flex-end', gap: 8, alignItems: 'center' }}>
@@ -264,6 +335,7 @@ export default function DocumentosTab({
                 paciente={paciente}
                 usuarios={usuarios}
                 especialidade={especialidades.find((e) => e.id === doc.especialidadeId)?.nome}
+                substituidoPor={documentos.find((x) => x.retificaId === doc.id)?.numero}
               />
             </AreaImpressao>
           </>

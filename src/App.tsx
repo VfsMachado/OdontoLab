@@ -9,7 +9,7 @@ import {
   LogOut,
   Moon,
   ShieldCheck,
-  Sparkles,
+  Info,
   Stethoscope,
   Sun,
   Users,
@@ -31,14 +31,26 @@ import PacientesPage from './features/pacientes/PacientesPage'
 import ProcedimentosPage from './features/procedimentos/ProcedimentosPage'
 import UsuariosPage from './features/usuarios/UsuariosPage'
 
-const NAV: { to: string; label: string; icon: typeof Users; acao: Acao }[] = [
-  { to: '/atendimentos', label: 'Atendimentos', icon: CalendarCheck2, acao: 'agenda.ver' },
-  { to: '/agenda', label: 'Agenda Semanal', icon: CalendarDays, acao: 'agenda.ver' },
-  { to: '/pacientes', label: 'Pacientes', icon: Users, acao: 'paciente.ver' },
-  { to: '/usuarios', label: 'Equipe & Acessos', icon: ShieldCheck, acao: 'usuario.gerenciar' },
-  { to: '/especialidades', label: 'Especialidades', icon: Stethoscope, acao: 'especialidade.gerenciar' },
-  { to: '/procedimentos', label: 'Procedimentos', icon: FileSpreadsheet, acao: 'procedimento.ver' },
-  { to: '/auditoria', label: 'Auditoria', icon: History, acao: 'auditoria.ver' },
+type ItemNav = { to: string; label: string; icon: typeof Users; acao: Acao }
+
+const NAV: { grupo: string; itens: ItemNav[] }[] = [
+  {
+    grupo: 'Clínica',
+    itens: [
+      { to: '/atendimentos', label: 'Atendimentos', icon: CalendarCheck2, acao: 'agenda.ver' },
+      { to: '/agenda', label: 'Agenda', icon: CalendarDays, acao: 'agenda.ver' },
+      { to: '/pacientes', label: 'Pacientes', icon: Users, acao: 'paciente.ver' },
+    ],
+  },
+  {
+    grupo: 'Gestão',
+    itens: [
+      { to: '/usuarios', label: 'Equipe e acessos', icon: ShieldCheck, acao: 'usuario.gerenciar' },
+      { to: '/especialidades', label: 'Especialidades', icon: Stethoscope, acao: 'especialidade.gerenciar' },
+      { to: '/procedimentos', label: 'Procedimentos', icon: FileSpreadsheet, acao: 'procedimento.ver' },
+      { to: '/auditoria', label: 'Auditoria', icon: History, acao: 'auditoria.ver' },
+    ],
+  },
 ]
 
 export default function App() {
@@ -73,7 +85,16 @@ function Sistema() {
   const toast = useStore((s) => s.toast)
   const theme = useStore((s) => s.theme)
 
-  const navegacao = NAV.filter((n) => pode(usuario, n.acao))
+  const navegacao = NAV.map((g) => ({ ...g, itens: g.itens.filter((n) => pode(usuario, n.acao)) })).filter(
+    (g) => g.itens.length > 0,
+  )
+  const iniciais = usuario.nome
+    .replace(/^(Prof(a)?\.|Dr(a)?\.)\s*/g, '')
+    .split(' ')
+    .filter((x) => x.length > 2)
+    .slice(0, 2)
+    .map((x) => x[0])
+    .join('')
 
   return (
     <>
@@ -84,22 +105,21 @@ function Sistema() {
           </div>
           <div>
             <h1 className="brand-title">OdontoLab</h1>
-            <span className="brand-subtitle">Clínica-Escola de Odontologia</span>
+            <span className="brand-subtitle">Clínica-escola</span>
           </div>
         </div>
 
-        <nav className="nav-menu">
-          {navegacao.map(({ to, label, icon: Icon }) => (
-            <NavLink
-              key={to}
-              to={to}
-              className={({ isActive }) => `nav-item ${isActive ? 'on' : ''}`}
-            >
-              <Icon size={18} className="nav-icon" />
-              <span>{label}</span>
-            </NavLink>
-          ))}
-        </nav>
+        {navegacao.map((g) => (
+          <nav key={g.grupo} className="nav-menu" aria-label={g.grupo}>
+            {navegacao.length > 1 && <span className="nav-rotulo">{g.grupo}</span>}
+            {g.itens.map(({ to, label, icon: Icon }) => (
+              <NavLink key={to} to={to} className={({ isActive }) => `nav-item ${isActive ? 'on' : ''}`}>
+                <Icon size={18} strokeWidth={1.75} className="nav-icon" />
+                <span>{label}</span>
+              </NavLink>
+            ))}
+          </nav>
+        ))}
 
         <div className="sp" />
 
@@ -112,13 +132,13 @@ function Sistema() {
           >
             {theme === 'dark' ? (
               <>
-                <Moon size={16} className="theme-icon moon" />
-                <span>Modo Escuro (Dark)</span>
+                <Sun size={18} strokeWidth={1.75} className="theme-icon" />
+                <span>Tema claro</span>
               </>
             ) : (
               <>
-                <Sun size={16} className="theme-icon sun" />
-                <span>Modo Claro (Light)</span>
+                <Moon size={18} strokeWidth={1.75} className="theme-icon" />
+                <span>Tema escuro</span>
               </>
             )}
           </button>
@@ -126,8 +146,8 @@ function Sistema() {
 
         <div className="user-profile-box">
           <div className="user-profile-header">
-            <div className="user-avatar">
-              <ShieldCheck size={16} />
+            <div className="user-avatar" aria-hidden>
+              {iniciais}
             </div>
             <div className="user-info">
               <span className="user-name">{usuario.nome}</span>
@@ -135,7 +155,7 @@ function Sistema() {
             </div>
           </div>
 
-          <div className="mut" style={{ fontSize: 11, margin: '6px 0 8px' }}>
+          <div className="user-escopo">
             {usuario.perfil === 'ALUNO' || usuario.perfil === 'PROFESSOR'
               ? `Escopo: ${nomesDasEspecialidades(usuario, especialidades)}`
               : 'Acesso a todas as especialidades'}
@@ -174,7 +194,7 @@ function Sistema() {
 
       {toast && (
         <div id="toast" role="status">
-          <Sparkles size={16} className="toast-icon" />
+          <Info size={16} className="toast-icon" />
           <span>{toast}</span>
         </div>
       )}

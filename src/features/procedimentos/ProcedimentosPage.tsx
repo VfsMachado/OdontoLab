@@ -31,7 +31,8 @@ export default function ProcedimentosPage() {
     <>
       <div className="top">
         <div>
-          <h2>Tabela de Procedimentos</h2>
+          <span className="sobrelinha">Catálogo</span>
+          <h2>Procedimentos</h2>
           <span className="mut">Catálogo de serviços por especialidade, códigos TUSS e valores</span>
         </div>
         {pode('procedimento.gerenciar') && (

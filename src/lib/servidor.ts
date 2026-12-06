@@ -9,6 +9,7 @@
 // ============================================================================
 
 import type { EventoAuditoria, Usuario } from '../domain/types'
+import type { Prontuario } from './visibilidade'
 import { CHAVES_DADOS, dadosVazios, getState, setState, toast } from './estado'
 import type { Dados } from './estado'
 
@@ -57,11 +58,102 @@ async function req<T>(metodo: 'GET' | 'POST', rota: string, corpo?: unknown): Pr
 let versaoLocal: number | null = null
 
 function aplicarDados(d: Dados | null | undefined, versao?: number) {
+  const mudou = versao === undefined || versao !== versaoLocal
   if (versao !== undefined) versaoLocal = versao
   if (!d) return
   const novo: Partial<Dados> = {}
   for (const k of CHAVES_DADOS) (novo as Record<string, unknown>)[k] = d[k] ?? []
-  setState(() => novo)
+  setState(() => sobreporProntuario(novo as Dados))
+  // Algo mudou e há prontuário aberto: busca o conteúdo novo (ex.: adendo recém-salvo).
+  if (mudou && aberto !== null) void recarregarProntuario()
+}
+
+// ---------------------------------------------------------------------------
+// Prontuário aberto (conteúdo clínico sob demanda, com trilha de acesso)
+// ---------------------------------------------------------------------------
+// O estado geral traz só o esqueleto dos registros clínicos. Ao abrir a ficha
+// de um paciente, a tela pede o conteúdo ao servidor, que registra o acesso.
+// Como registro assinado nunca muda, o conteúdo pode ser sobreposto ao
+// esqueleto pela chave (id + autor + data) até a ficha ser fechada.
+
+let aberto: number | null = null
+let conteudo: Prontuario | null = null
+
+const chaveEvo = (x: { id: number; autorId: number; criadoEm: string }) => `${x.id}|${x.autorId}|${x.criadoEm}`
+const chaveDoc = (x: { id: number; emitidoPorId: number; emitidoEm: string }) =>
+  `${x.id}|${x.emitidoPorId}|${x.emitidoEm}`
+const chaveAnx = (x: { id: number; enviadoPorId: number; enviadoEm: string }) =>
+  `${x.id}|${x.enviadoPorId}|${x.enviadoEm}`
+
+function sobreporProntuario(d: Dados): Dados {
+  if (aberto === null || !conteudo) return d
+  const evo = new Map(conteudo.evolucoes.map((x) => [chaveEvo(x), x]))
+  const doc = new Map(conteudo.documentos.map((x) => [chaveDoc(x), x]))
+  const anx = new Map(conteudo.anexos.map((x) => [chaveAnx(x), x]))
+  const outros = d.registros.filter((r) => r.pacienteId !== aberto)
+  return {
+    ...d,
+    evolucoes: d.evolucoes.map((x) => evo.get(chaveEvo(x)) ?? x),
+    documentos: d.documentos.map((x) => doc.get(chaveDoc(x)) ?? x),
+    anexos: d.anexos.map((x) => {
+      const c = anx.get(chaveAnx(x))
+      return c ? { ...x, descricao: c.descricao } : x
+    }),
+    registros: [...conteudo.registros, ...outros],
+  }
+}
+
+async function recarregarProntuario() {
+  const id = aberto
+  if (id === null) return
+  try {
+    const r = await req<{ prontuario: Prontuario }>('GET', `prontuario/${id}`)
+    if (aberto !== id) return
+    conteudo = r.prontuario
+    setState((s) => ({
+      ...sobreporProntuario(s),
+      prontuario: { pacienteId: id, carregando: false },
+    }))
+  } catch (e) {
+    if (aberto === id) setState(() => ({ prontuario: { pacienteId: id, carregando: false } }))
+    tratarErro(e)
+  }
+}
+
+/** A ficha do paciente abriu: busca o conteúdo clínico (o servidor audita). */
+export function abrirProntuario(pacienteId: number) {
+  if (aberto === pacienteId) return
+  aberto = pacienteId
+  conteudo = null
+  setState(() => ({ prontuario: { pacienteId, carregando: true } }))
+  void recarregarProntuario()
+}
+
+/** A ficha fechou: o conteúdo clínico sai da memória da tela. */
+export function fecharProntuario(pacienteId: number) {
+  if (aberto !== pacienteId) return
+  aberto = null
+  conteudo = null
+  setState((s) => ({
+    prontuario: null,
+    evolucoes: s.evolucoes.map((e) => (e.pacienteId === pacienteId ? { ...e, texto: '', motivo: undefined } : e)),
+    documentos: s.documentos.map((d) =>
+      d.pacienteId === pacienteId ? { ...d, titulo: '', conteudo: '', motivo: undefined } : d,
+    ),
+    registros: s.registros.filter((r) => r.pacienteId !== pacienteId),
+  }))
+  void sincronizarTudo()
+}
+
+async function sincronizarTudo() {
+  versaoLocal = null
+  await sincronizar()
+}
+
+/** Quem abriu e quem mexeu neste prontuário (só gestão). */
+export async function buscarTrilhaProntuario(pacienteId: number): Promise<EventoAuditoria[]> {
+  const r = await req<{ eventos: EventoAuditoria[] }>('GET', `prontuario/${pacienteId}/trilha`)
+  return r.eventos
 }
 
 interface RespostaSessao {
@@ -84,7 +176,9 @@ function aplicarSessao(r: RespostaSessao) {
 function encerrarLocal(aviso: string | null) {
   pendentes = 0
   versaoLocal = null
-  setState(() => ({ ...dadosVazios(), sessao: null, fase: 'login', aviso }))
+  aberto = null
+  conteudo = null
+  setState(() => ({ ...dadosVazios(), sessao: null, fase: 'login', aviso, prontuario: null }))
 }
 
 /** 401 em qualquer chamada = sessão caiu (expirou, senha trocada, usuário desativado). */
@@ -268,4 +362,28 @@ export async function buscarAuditoria(antesDe?: number, limite = 100): Promise<E
   if (antesDe !== undefined) q.set('antesDe', String(antesDe))
   const r = await req<{ eventos: EventoAuditoria[] }>('GET', `auditoria?${q}`)
   return r.eventos
+}
+
+// ---------------------------------------------------------------------------
+// LGPD: baixar tudo o que o sistema guarda sobre um paciente
+// ---------------------------------------------------------------------------
+
+export async function baixarDadosPaciente(pacienteId: number, nome: string) {
+  try {
+    const dados = await req<unknown>('GET', `pacientes/${pacienteId}/exportar`)
+    const blob = new Blob([JSON.stringify(dados, null, 2)], { type: 'application/json' })
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(blob)
+    const slug = nome
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-zA-Z0-9]+/g, '-')
+      .toLowerCase()
+    a.download = `dados-${slug}-${new Date().toISOString().slice(0, 10)}.json`
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+    toast('Arquivo com os dados do paciente gerado.')
+  } catch (e) {
+    tratarErro(e)
+  }
 }

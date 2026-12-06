@@ -61,13 +61,13 @@ export const DATA_BASE_SEED = '2026-11-28'
 
 /** Condição → [rótulo, cor] (cores são preocupação da UI, não do domínio). */
 export const CONDICOES: Record<Condicao, [string, string]> = {
-  higido: ['Hígido', '#9aa9ab'],
-  carie: ['Cárie', '#e5484d'],
-  restauracao: ['Restauração', '#3b82f6'],
-  ausente: ['Ausente', '#6b7280'],
-  canal: ['Canal', '#f59e0b'],
-  coroa: ['Coroa', '#a855f7'],
-  implante: ['Implante', '#10b981'],
+  higido: ['Hígido', '#b8c0cc'],
+  carie: ['Cárie', '#e8364e'],
+  restauracao: ['Restauração', '#1f56ff'],
+  ausente: ['Ausente', '#5d667a'],
+  canal: ['Canal', '#d9861a'],
+  coroa: ['Coroa', '#7b5ce0'],
+  implante: ['Implante', '#12a071'],
 }
 
 export const FACES: Face[] = [

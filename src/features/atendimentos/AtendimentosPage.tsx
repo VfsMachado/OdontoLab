@@ -1,17 +1,12 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
-  CalendarClock,
   Pencil,
-  CheckCircle2,
   Clock,
   Layers,
   List,
   Plus,
   ShieldCheck,
-  Timer,
-  UserCheck,
-  Users,
 } from 'lucide-react'
 import type { Atendimento, StatusAtendimento } from '../../domain/types'
 import {
@@ -26,7 +21,7 @@ import {
 import FormModal from '../../components/FormModal'
 import { dentroDoEscopo, pode } from '../../domain/perfis'
 import { moverStatus, validarAtendimento } from '../../lib/acoes'
-import { HOJE, STATUS_BORDA } from '../../lib/constants'
+import { HOJE } from '../../lib/constants'
 import { usePode, useStore, useUsuario } from '../../lib/store'
 import AcessoNegado from '../../components/AcessoNegado'
 import NovoAtendimentoModal from './NovoAtendimentoModal'
@@ -82,7 +77,7 @@ function Cartao({ a, onConcluido }: { a: Atendimento; onConcluido: (a: Atendimen
     <div
       className="card"
       draggable
-      style={{ borderLeftColor: STATUS_BORDA[a.status], cursor: 'pointer' }}
+      style={{ cursor: 'pointer' }}
       onDragStart={(e) => e.dataTransfer.setData('text/plain', String(a.id))}
       onClick={() => navigate(`/pacientes/${a.pacienteId}`)}
     >
@@ -220,24 +215,30 @@ export default function AtendimentosPage() {
   const pendentes = doDia.filter(aguardaValidacao).length
   const extras = doDia.filter((a) => a.status === 'CA' || a.status === 'FA').length
 
+  // Um único bloco cheio por tela: a fila, que é o que alguém precisa chamar agora.
   const stats = [
-    { label: 'Hoje Total', val: doDia.length, icon: CalendarClock, color: '#0d9488', bg: 'var(--col)' },
-    { label: 'Fila de Espera', val: conta('FI'), icon: Users, color: '#d97706', bg: 'var(--warn-bg)' },
-    { label: 'Em Atendimento', val: conta('EM'), icon: Timer, color: '#2563eb', bg: 'var(--info-bg)' },
-    { label: 'Aguardando Validação', val: pendentes, icon: ShieldCheck, color: '#c084fc', bg: 'var(--purple-bg)' },
-    { label: 'Concluídos', val: conta('CO'), icon: CheckCircle2, color: '#059669', bg: 'var(--ok-bg)' },
+    { label: 'Na fila agora', val: conta('FI'), destaque: true },
+    { label: 'Em cadeira', val: conta('EM') },
+    { label: 'Agendados hoje', val: doDia.length },
+    { label: 'Aguardando professor', val: pendentes },
+    { label: 'Concluídos', val: conta('CO') },
   ]
+  const hojeExtenso = new Date(`${HOJE}T12:00`).toLocaleDateString('pt-BR', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+  })
 
   return (
     <>
       <div className="top">
         <div>
-          <h2>Painel de Atendimentos</h2>
+          <span className="sobrelinha">{hojeExtenso.charAt(0).toUpperCase() + hojeExtenso.slice(1)}</span>
+          <h2>Atendimentos do dia</h2>
           <span className="mut">
-            Fluxo clínico do dia
             {usuario.perfil !== 'ADMIN' && usuario.perfil !== 'RECEPCAO'
-              ? ' — filtrado pela sua especialidade'
-              : ' — todas as especialidades'}
+              ? 'Só a sua especialidade'
+              : 'Todas as especialidades'}
           </span>
         </div>
         {pode('agenda.criar') && (
@@ -248,20 +249,14 @@ export default function AtendimentosPage() {
       </div>
 
       <div className="stats-grid">
-        {stats.map((st) => {
-          const Icon = st.icon
-          return (
-            <div key={st.label} className="stat-card">
-              <div className="stat-icon" style={{ background: st.bg, color: st.color }}>
-                <Icon size={22} />
-              </div>
-              <div className="stat-info">
-                <span className="stat-label">{st.label}</span>
-                <span className="stat-val">{st.val}</span>
-              </div>
+        {stats.map((st) => (
+          <div key={st.label} className={`stat-card${st.destaque ? ' destaque' : ''}`}>
+            <div className="stat-info">
+              <span className="stat-label">{st.label}</span>
+              <span className="stat-val">{st.val}</span>
             </div>
-          )
-        })}
+          </div>
+        ))}
       </div>
 
       <div className="bar">

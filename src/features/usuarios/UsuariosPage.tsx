@@ -34,7 +34,8 @@ export default function UsuariosPage() {
     <>
       <div className="top">
         <div>
-          <h2>Equipe & Acessos</h2>
+          <span className="sobrelinha">Gestão</span>
+          <h2>Equipe e acessos</h2>
           <span className="mut">
             {usuarios.length} usuário(s) · perfis, especialidades e supervisão acadêmica
           </span>

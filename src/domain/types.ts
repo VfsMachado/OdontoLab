@@ -138,9 +138,18 @@ export interface Evolucao {
   especialidadeId: number
   autorId: number
   texto: string
+  /** Momento da assinatura eletrônica do autor. Depois disso o texto nunca muda. */
   criadoEm: string
+  /** Co-assinatura do professor supervisor (só uma vez, nunca sobrescrita). */
   validadoPorId?: number
   validadoEm?: string
+  /**
+   * Adendo de retificação: aponta para a evolução ORIGINAL, que continua
+   * intacta. Correção nunca sobrescreve; sempre acrescenta.
+   */
+  adendoDeId?: number
+  /** Motivo obrigatório do adendo. */
+  motivo?: string
 }
 
 export interface RegistroOdonto {
@@ -153,6 +162,8 @@ export interface RegistroOdonto {
   condicao: Condicao
   /** Condição anterior na mesma face/dente — auditoria clínica. */
   anterior?: Condicao
+  /** Por que a condição mudou dentro do mesmo atendimento (correção de lançamento). */
+  motivo?: string
   autorId: number
   criadoEm: string
 }
@@ -197,6 +208,9 @@ export interface Documento {
   emitidoEm: string
   validadoPorId?: number
   validadoEm?: string
+  /** Documento que este corrige. O original fica guardado como foi emitido. */
+  retificaId?: number
+  motivo?: string
 }
 
 // ---------------------------------------------------------------------------

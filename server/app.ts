@@ -14,7 +14,7 @@ import { POLITICAS } from '../src/domain/politicas'
 import type { Usuario } from '../src/domain/types'
 import { SENHA_MIN, anexarArquivo, auditar } from '../src/lib/api'
 import type { Dados } from '../src/lib/estado'
-import { dadosVisiveis } from '../src/lib/visibilidade'
+import { dadosVisiveis, prontuarioDoPaciente } from '../src/lib/visibilidade'
 import { armazenamento, chaveDoAnexo, validarTokenEnvioLocal } from './armazenamento'
 import {
   abrirSessao,
@@ -204,6 +204,72 @@ export function criarApp() {
     const antesDe = req.query.antesDe ? Number(req.query.antesDe) : undefined
     const limite = Number(req.query.limite) || 100
     res.json({ eventos: await repo().auditoria({ antesDe, limite }) })
+  })
+
+  // -------------------------------------------------------------------------
+  // Prontuário sob demanda: o conteúdo clínico de um paciente só sai do
+  // servidor por aqui, e cada abertura entra na trilha de auditoria.
+  // -------------------------------------------------------------------------
+
+  /** Uma linha por usuário/paciente a cada 10 min (por instância), sem perder o rastro. */
+  const ultimaAbertura = new Map<string, number>()
+
+  api.get('/prontuario/:pacienteId', autenticar, exigirSenhaDefinitiva, async (req, res) => {
+    const ator = req.usuario!
+    const pacienteId = Number(req.params.pacienteId)
+    if (!Number.isInteger(pacienteId)) return erro(res, 422, 'VALIDACAO', 'Paciente inválido.')
+    const pront = prontuarioDoPaciente(ator, await dadosCompletos(), pacienteId)
+    if (!pront) return erro(res, 404, 'NAO_ENCONTRADO', 'Prontuário não encontrado.')
+
+    const chave = `${ator.id}:${pacienteId}`
+    if (Date.now() - (ultimaAbertura.get(chave) ?? 0) > 10 * 60_000) {
+      ultimaAbertura.set(chave, Date.now())
+      const motivo = String(req.query.motivo ?? '').slice(0, 80)
+      await repo().transacao((ctx) =>
+        auditarEm(ctx, ator.id, 'prontuario.acesso', 'paciente', pacienteId, motivo || undefined),
+      )
+    }
+    res.json({ prontuario: pront })
+  })
+
+  /** Quem abriu e quem alterou este prontuário (gestão). */
+  api.get('/prontuario/:pacienteId/trilha', autenticar, exigirSenhaDefinitiva, async (req, res) => {
+    const ator = req.usuario!
+    if (!pode(ator, 'auditoria.ver')) return erro(res, 403, 'NAO_AUTORIZADO', 'Sem acesso à trilha.')
+    const pacienteId = Number(req.params.pacienteId)
+    const eventos = await repo().auditoria({ entidade: 'paciente', entidadeId: pacienteId, limite: 200 })
+    res.json({ eventos })
+  })
+
+  /**
+   * LGPD — direito de acesso/portabilidade: tudo o que o sistema guarda sobre
+   * o paciente, num arquivo. Só a coordenação exporta, e fica na trilha.
+   */
+  api.get('/pacientes/:id/exportar', autenticar, exigirSenhaDefinitiva, async (req, res) => {
+    const ator = req.usuario!
+    if (!pode(ator, 'paciente.exportar')) return erro(res, 403, 'NAO_AUTORIZADO', 'Somente a coordenação exporta dados.')
+    const id = Number(req.params.id)
+    const d = await dadosCompletos()
+    const paciente = d.pacientes.find((p) => p.id === id)
+    if (!paciente) return erro(res, 404, 'NAO_ENCONTRADO', 'Paciente não encontrado.')
+    const doPaciente = <T extends { pacienteId: number }>(x: T) => x.pacienteId === id
+    const nome = (uid?: number) => d.usuarios.find((u) => u.id === uid)?.nome
+    await repo().transacao((ctx) => auditarEm(ctx, ator.id, 'paciente.exportar', 'paciente', id))
+    const arquivo = {
+      geradoEm: new Date().toISOString(),
+      geradoPor: ator.nome,
+      aviso: `Prontuário guardado por no mínimo ${POLITICAS.retencaoProntuarioAnos} anos (Lei 13.787/2018). Registros assinados não são alterados: correções aparecem como adendos.`,
+      paciente,
+      atendimentos: d.atendimentos.filter(doPaciente).map((a) => ({ ...a, aluno: nome(a.alunoId), supervisor: nome(a.supervisorId) })),
+      evolucoes: d.evolucoes.filter(doPaciente).map((e) => ({ ...e, autor: nome(e.autorId), validadoPor: nome(e.validadoPorId) })),
+      odontograma: d.registros.filter(doPaciente),
+      documentos: d.documentos.filter(doPaciente),
+      anexos: d.anexos.filter(doPaciente).map(({ url: _u, ...a }) => a),
+      orcamentos: d.orcamentos.filter(doPaciente),
+      parcelas: d.parcelas.filter(doPaciente),
+    }
+    res.set('Content-Disposition', `attachment; filename="paciente-${id}-dados.json"`)
+    res.json(arquivo)
   })
 
   api.post('/acoes/:nome', autenticar, exigirSenhaDefinitiva, async (req, res) => {

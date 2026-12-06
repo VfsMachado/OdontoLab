@@ -75,6 +75,51 @@ select dados->>'em', (dados->>'usuarioId')::int, dados->>'acao', dados->>'entida
 from odontolab.registros where colecao = 'auditoria' order by id;
 delete from odontolab.registros where colecao = 'auditoria';
 
+-- ---------------------------------------------------------------------------
+-- Prontuário só-acréscimo (v1.4)
+-- Evolução, documento e registro de odontograma assinados não podem ser
+-- apagados nem reescritos; a única mudança aceita é preencher a validação do
+-- professor uma vez. Correção = adendo/retificação, que é uma linha NOVA.
+-- A trilha de auditoria também não aceita update nem delete.
+-- ---------------------------------------------------------------------------
+create or replace function odontolab.proteger_prontuario() returns trigger
+language plpgsql as $$
+begin
+  if old.colecao not in ('evolucoes', 'documentos', 'registros') then
+    return case when tg_op = 'DELETE' then old else new end;
+  end if;
+  if tg_op = 'DELETE' then
+    raise exception 'Registro clínico %#% não pode ser apagado', old.colecao, old.id;
+  end if;
+  if (old.dados - 'validadoPorId' - 'validadoEm') <> (new.dados - 'validadoPorId' - 'validadoEm') then
+    raise exception 'Registro clínico %#% já assinado não pode ser alterado', old.colecao, old.id;
+  end if;
+  if old.dados ? 'validadoPorId'
+     and (new.dados->'validadoPorId' is distinct from old.dados->'validadoPorId'
+          or new.dados->'validadoEm' is distinct from old.dados->'validadoEm') then
+    raise exception 'Validação de %#% não pode ser sobrescrita', old.colecao, old.id;
+  end if;
+  return new;
+end $$;
+
+drop trigger if exists registros_prontuario_imutavel on odontolab.registros;
+create trigger registros_prontuario_imutavel
+  before update or delete on odontolab.registros
+  for each row execute function odontolab.proteger_prontuario();
+
+create or replace function odontolab.auditoria_so_acrescimo() returns trigger
+language plpgsql as $$
+begin
+  raise exception 'A trilha de auditoria não pode ser alterada nem apagada';
+end $$;
+
+drop trigger if exists auditoria_imutavel on odontolab.auditoria;
+create trigger auditoria_imutavel
+  before update or delete on odontolab.auditoria
+  for each row execute function odontolab.auditoria_so_acrescimo();
+
+create index if not exists auditoria_entidade_idx on odontolab.auditoria (entidade, entidade_id, id desc);
+
 alter table odontolab.auditoria   enable row level security;
 alter table odontolab.registros   enable row level security;
 alter table odontolab.credenciais enable row level security;

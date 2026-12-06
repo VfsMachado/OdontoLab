@@ -63,6 +63,8 @@ export interface State extends Dados {
   aviso: string | null
   theme: Theme
   toast: string | null
+  /** Prontuário aberto na tela (o conteúdo clínico só chega sob demanda). */
+  prontuario: { pacienteId: number; carregando: boolean } | null
 }
 
 export const dadosVazios = (): Dados => ({
@@ -85,8 +87,9 @@ let state: State = {
   sessao: null,
   fase: 'carregando',
   aviso: null,
-  theme: 'dark',
+  theme: 'light',
   toast: null,
+  prontuario: null,
 }
 
 const subs = new Set<() => void>()

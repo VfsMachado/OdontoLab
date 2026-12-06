@@ -16,10 +16,13 @@ export default function PacientesPage() {
   const navigate = useNavigate()
   const [q, setQ] = useState('')
   const [modal, setModal] = useState(false)
+  const [arquivados, setArquivados] = useState(false)
 
   if (!pode('paciente.ver')) return <AcessoNegado recurso="os pacientes" />
 
-  const visiveis = pacientesVisiveis(usuario, todos, atendimentos)
+  const noEscopo = pacientesVisiveis(usuario, todos, atendimentos)
+  const nArquivados = noEscopo.filter((p) => !p.ativo).length
+  const visiveis = noEscopo.filter((p) => p.ativo !== arquivados)
   const filtrados = visiveis.filter((p) =>
     (p.nome + p.cpf + p.telefone).toLowerCase().includes(q.toLowerCase()),
   )
@@ -37,9 +40,10 @@ export default function PacientesPage() {
     <>
       <div className="top">
         <div>
+          <span className="sobrelinha">Cadastro</span>
           <h2>Pacientes</h2>
           <span className="mut">
-            {visiveis.length} paciente(s) no seu escopo
+            {visiveis.length} {arquivados ? 'arquivado(s)' : 'paciente(s)'} no seu escopo
             {usuario.perfil === 'ALUNO' || usuario.perfil === 'PROFESSOR'
               ? ' — apenas pacientes com atendimento na sua especialidade'
               : ''}
@@ -65,6 +69,11 @@ export default function PacientesPage() {
               style={{ paddingLeft: 34 }}
             />
           </div>
+          {nArquivados > 0 && (
+            <button className="sm" onClick={() => setArquivados((v) => !v)}>
+              {arquivados ? 'Ver ativos' : `Arquivados (${nArquivados})`}
+            </button>
+          )}
           {pode('paciente.criar') && (
             <button className="p" onClick={() => setModal(true)}>
               <Plus size={16} /> Novo paciente

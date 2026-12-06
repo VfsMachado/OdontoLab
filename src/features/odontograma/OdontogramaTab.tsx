@@ -49,13 +49,14 @@ export default function OdontogramaTab({
   const especialidadeId =
     espSel ?? atendimento?.especialidadeId ?? especs[0]?.id ?? especialidades[0]?.id ?? 1
 
-  // Atendimento a vincular: o que está em curso ou o mais recente da especialidade.
+  // Registro só no atendimento em cadeira desta especialidade (regra também no servidor).
   const atendimentoVinculo = useMemo(() => {
-    if (atendimento && atendimento.especialidadeId === especialidadeId) return atendimento
-    return [...atendimentos]
-      .filter((a) => a.pacienteId === paciente.id && a.especialidadeId === especialidadeId)
-      .sort((a, b) => `${b.data}${b.hora}`.localeCompare(`${a.data}${a.hora}`))[0]
+    if (atendimento && atendimento.especialidadeId === especialidadeId && atendimento.status === 'EM') return atendimento
+    return atendimentos.find(
+      (a) => a.pacienteId === paciente.id && a.especialidadeId === especialidadeId && a.status === 'EM',
+    )
   }, [atendimentos, atendimento, paciente.id, especialidadeId])
+  const [motivo, setMotivo] = useState('')
 
   const doEscopo = registros.filter(
     (r) => r.pacienteId === paciente.id && r.especialidadeId === especialidadeId,
@@ -66,6 +67,10 @@ export default function OdontogramaTab({
   for (const r of [...doEscopo].reverse()) mapa[r.dente] = r.condicao
 
   const historico = doEscopo
+  const ultimoNaFace =
+    sel === null ? undefined : doEscopo.find((r) => r.dente === sel && r.face === face)
+  const corrigindo =
+    !!ultimoNaFace && ultimoNaFace.atendimentoId === atendimentoVinculo?.id && ultimoNaFace.condicao !== cond
   const nomeDe = (uid: number) => usuarios.find((u) => u.id === uid)?.nome.split(' ').slice(-1)[0] ?? '—'
 
   const contagem = (c: Condicao) => Object.values(mapa).filter((x) => x === c).length
@@ -86,10 +91,10 @@ export default function OdontogramaTab({
           alignItems: superior ? undefined : 'flex-start',
           padding: superior ? undefined : '4px 0 0',
           opacity: destacado ? 1 : 0.25,
-          boxShadow: c !== 'higido' ? `0 0 8px ${cor}40` : undefined,
         }}
         onClick={() => {
-          if (!pode('clinica.editar')) return
+          if (!pode('clinica.editar') || !atendimentoVinculo) return
+          setMotivo('')
           setSel(n)
           setCond(mapa[n] ?? 'higido')
         }}
@@ -105,7 +110,7 @@ export default function OdontogramaTab({
         <div className="stats-grid" style={{ marginBottom: 14 }}>
           <div className="stat-card" style={{ padding: 12 }}>
             <div className="stat-info">
-              <span className="stat-label">Cáries Ativas</span>
+              <span className="stat-label">Cáries ativas</span>
               <span className="stat-val" style={{ color: contagem('carie') ? 'var(--bad)' : 'inherit', fontSize: 18 }}>
                 {contagem('carie')}
               </span>
@@ -129,7 +134,7 @@ export default function OdontogramaTab({
           </div>
           <div className="stat-card" style={{ padding: 12 }}>
             <div className="stat-info">
-              <span className="stat-label">Implantes / Ausentes</span>
+              <span className="stat-label">Implantes e ausentes</span>
               <span className="stat-val" style={{ color: 'var(--ok)', fontSize: 18 }}>
                 {contagem('implante') + contagem('ausente')}
               </span>
@@ -205,7 +210,7 @@ export default function OdontogramaTab({
         </div>
 
         <div style={{ textAlign: 'center', margin: '6px 0', fontSize: 11, color: 'var(--mut)', fontWeight: 700, letterSpacing: '0.05em' }}>
-          ARCADA SUPERIOR (MAXILA) — VISTA VESTIBULAR
+          Arcada superior · vista vestibular
         </div>
 
         <div className="arch">
@@ -217,7 +222,7 @@ export default function OdontogramaTab({
         </div>
 
         <div style={{ textAlign: 'center', margin: '14px 0 6px', fontSize: 11, color: 'var(--mut)', fontWeight: 700, letterSpacing: '0.05em' }}>
-          ARCADA INFERIOR (MANDÍBULA) — VISTA VESTIBULAR
+          Arcada inferior · vista vestibular
         </div>
 
         <div className="arch">
@@ -268,27 +273,43 @@ export default function OdontogramaTab({
               </select>
               <button
                 className="p"
-                onClick={() =>
-                  registrarCondicao(paciente.id, sel, cond, face, {
-                    atendimentoId: atendimentoVinculo?.id,
-                    especialidadeId,
-                  })
-                }
+                onClick={() => {
+                  if (
+                    registrarCondicao(paciente.id, sel, cond, face, {
+                      atendimentoId: atendimentoVinculo?.id,
+                      especialidadeId,
+                      motivo,
+                    })
+                  )
+                    setMotivo('')
+                }}
               >
                 <Check size={14} /> Salvar no dente {sel}
               </button>
             </div>
-            <span className="mut" style={{ fontSize: 11, display: 'block', marginTop: 8 }}>
-              {atendimentoVinculo
-                ? `Vinculado ao atendimento de ${fmtData(atendimentoVinculo.data)} (${atendimentoVinculo.status}).`
-                : 'Sem atendimento registrado nesta especialidade — será um registro avulso.'}
+            {corrigindo && (
+              <label className="campo" style={{ marginTop: 10 }}>
+                <span>Este dente e face já foram lançados neste atendimento. Motivo da correção</span>
+                <input
+                  value={motivo}
+                  onChange={(e) => setMotivo(e.target.value)}
+                  maxLength={300}
+                  placeholder="Ex.: face lançada errada"
+                />
+              </label>
+            )}
+            <span className="nota">
+              Vinculado ao atendimento de {fmtData(atendimentoVinculo?.data ?? '')}. O histórico nunca é apagado:
+              um lançamento novo fica por cima do anterior.
             </span>
           </div>
         ) : (
           <p className="mut" style={{ textAlign: 'center', margin: '14px 0 0' }}>
-            {pode('clinica.editar')
-              ? 'Selecione um elemento dental para registrar cárie, canal, restauração ou ausência.'
-              : 'Somente o aluno/professor da especialidade pode registrar condições.'}
+            {!pode('clinica.editar')
+              ? 'Somente o aluno ou professor da especialidade registra condições.'
+              : atendimentoVinculo
+                ? 'Selecione um dente para registrar cárie, canal, restauração ou ausência.'
+                : 'Registro no odontograma só com o paciente em atendimento nesta especialidade.'}
           </p>
         )}
 
@@ -324,6 +345,7 @@ export default function OdontogramaTab({
                 {r.anterior ? `${CONDICOES[r.anterior][0]} → ` : ''}
                 <b style={{ color: CONDICOES[r.condicao][1] }}>{CONDICOES[r.condicao][0]}</b>
               </div>
+              {r.motivo && <p className="motivo">Correção · {r.motivo}</p>}
               <span className="mut" style={{ fontSize: 11 }}>
                 {fmtData(r.criadoEm.slice(0, 10))} · {nomeDe(r.autorId)}
               </span>

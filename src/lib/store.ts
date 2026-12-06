@@ -20,7 +20,7 @@ export type { State } from './estado'
 const getInitialTheme = (): Theme => {
   const saved = localStorage.getItem('odontolab_theme')
   if (saved === 'light' || saved === 'dark') return saved
-  return 'dark' // Sistema escuro por padrão
+  return 'light' // Claro por padrão (consultório, luz do dia)
 }
 
 export function setTheme(theme: Theme) {

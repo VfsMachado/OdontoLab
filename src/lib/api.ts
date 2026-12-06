@@ -63,6 +63,9 @@ function dentePermitido(n: number): boolean {
 /** Senha mínima exigida em criação/redefinição (o hash é feito no servidor). */
 export const SENHA_MIN = 8
 
+/** Tamanho mínimo do motivo de uma retificação/correção clínica. */
+export const MOTIVO_MIN = 10
+
 export function auditar(acao: string, entidade: string, entidadeId: number, detalhe?: string) {
   const ator = usuarioAtual()
   setState((st) => ({
@@ -278,6 +281,7 @@ function validarAgendamento(
   if (!esp || !esp.ativa) return 'Especialidade inválida ou inativa.'
   const paciente = s.pacientes.find((p) => p.id === d.pacienteId)
   if (!paciente) return 'Paciente não encontrado.'
+  if (!paciente.ativo) return 'Paciente arquivado. Reative o cadastro antes de agendar.'
   if (ator.perfil === 'ALUNO' && !pacientesVisiveis(ator, [paciente], s.atendimentos).length)
     return 'Paciente fora da sua especialidade.'
 
@@ -631,8 +635,58 @@ export function editarPaciente(id: number, v: Record<string, string>): boolean {
   if (typeof d === 'string') return negar(d)
 
   setState((st) => ({ pacientes: st.pacientes.map((p) => (p.id === id ? { ...p, ...d } : p)) }))
-  auditar('paciente.editar', 'paciente', id, d.nome)
+  // O cadastro é editável, mas a trilha guarda o valor anterior dos campos de
+  // saúde: uma alergia apagada continua rastreável.
+  const mudancas: string[] = []
+  if (atual.alergias !== d.alergias) mudancas.push(`alergias: "${atual.alergias}" → "${d.alergias}"`)
+  if (atual.observacoes !== d.observacoes) mudancas.push('observações alteradas')
+  const antes = atual.anamnese ?? {}
+  const depois = d.anamnese ?? {}
+  for (const k of CAMPOS_ANAMNESE)
+    if (!!antes[k] !== !!depois[k]) mudancas.push(`${k}: ${antes[k] ? 'sim' : 'não'} → ${depois[k] ? 'sim' : 'não'}`)
+  auditar('paciente.editar', 'paciente', id, [d.nome, ...mudancas].join(' · '))
   toast('Cadastro do paciente atualizado.')
+  return true
+}
+
+/**
+ * LGPD: paciente nunca é apagado (o prontuário tem guarda mínima de 20 anos).
+ * Arquivar tira o paciente das listas e da agenda; o histórico fica intacto.
+ */
+export function arquivarPaciente(id: number, motivoInformado: string): boolean {
+  const s = getState()
+  const ator = usuarioAtual(s)
+  if (!pode(ator, 'paciente.arquivar')) return negar('Somente a coordenação arquiva pacientes.')
+  const p = s.pacientes.find((x) => x.id === id)
+  if (!p) return negar('Paciente não encontrado.')
+  if (!p.ativo) return negar('Paciente já está arquivado.')
+  const motivo = texto(motivoInformado, 300)
+  if (motivo.length < MOTIVO_MIN) return negar(`Informe o motivo (mínimo ${MOTIVO_MIN} caracteres).`)
+  if (s.atendimentos.some((a) => a.pacienteId === id && (a.status === 'FI' || a.status === 'EM')))
+    return negar('O paciente está na fila ou em atendimento. Encerre antes de arquivar.')
+  const futuros = s.atendimentos.filter((a) => a.pacienteId === id && a.status === 'AG')
+  setState((st) => ({
+    pacientes: st.pacientes.map((x) => (x.id === id ? { ...x, ativo: false } : x)),
+    atendimentos: st.atendimentos.map((a) =>
+      a.pacienteId === id && a.status === 'AG'
+        ? { ...a, status: 'CA' as const, motivoCancelamento: 'Paciente arquivado' }
+        : a,
+    ),
+  }))
+  auditar('paciente.arquivar', 'paciente', id, `${motivo}${futuros.length ? ` · ${futuros.length} agendamento(s) cancelado(s)` : ''}`)
+  toast(`Paciente arquivado. O prontuário fica guardado por ${POLITICAS.retencaoProntuarioAnos} anos.`)
+  return true
+}
+
+export function reativarPaciente(id: number): boolean {
+  const s = getState()
+  const ator = usuarioAtual(s)
+  if (!pode(ator, 'paciente.arquivar')) return negar('Somente a coordenação reativa pacientes.')
+  const p = s.pacientes.find((x) => x.id === id)
+  if (!p || p.ativo) return negar('Paciente não está arquivado.')
+  setState((st) => ({ pacientes: st.pacientes.map((x) => (x.id === id ? { ...x, ativo: true } : x)) }))
+  auditar('paciente.reativar', 'paciente', id)
+  toast('Paciente reativado.')
   return true
 }
 
@@ -820,7 +874,7 @@ export function registrarCondicao(
   dente: number,
   condicao: RegistroOdonto['condicao'],
   face: Face,
-  opts?: { atendimentoId?: number; especialidadeId?: number },
+  opts?: { atendimentoId?: number; especialidadeId?: number; motivo?: string },
 ): boolean {
   const s = getState()
   const ator = usuarioAtual(s)
@@ -831,14 +885,24 @@ export function registrarCondicao(
   const atendimentoId = opts?.atendimentoId
   const invalido = vinculoClinicoInvalido(s, ator, pacienteId, atendimentoId)
   if (invalido) return negar(invalido)
+  const at = atendimentoId ? s.atendimentos.find((x) => x.id === atendimentoId) : undefined
+  if (!at || at.status !== 'EM')
+    return negar('O odontograma só recebe registro com o paciente em atendimento.')
   const especialidadeId = especialidadeDoContexto(s, ator, atendimentoId, opts?.especialidadeId)
   if (!especialidadeId) return negar('Selecione o atendimento antes de registrar no odontograma.')
   if (!dentroDoEscopo(ator, especialidadeId))
     return negar('Este dente pertence a outra especialidade.')
 
-  const anterior = s.registros.find(
+  const ultimo = s.registros.find(
     (r) => r.pacienteId === pacienteId && r.dente === dente && r.face === face && r.especialidadeId === especialidadeId,
-  )?.condicao
+  )
+  const anterior = ultimo?.condicao
+  // Trocar o que já foi lançado NESTE atendimento é correção de lançamento:
+  // o registro errado fica no histórico e a correção precisa dizer por quê.
+  const motivo = texto(opts?.motivo, 300)
+  const ehCorrecao = !!ultimo && ultimo.atendimentoId === atendimentoId && ultimo.condicao !== condicao
+  if (ehCorrecao && motivo.length < MOTIVO_MIN)
+    return negar('Este dente já foi registrado neste atendimento. Informe o motivo da correção.')
 
   setState((st) => ({
     registros: [
@@ -851,13 +915,19 @@ export function registrarCondicao(
         face,
         condicao,
         anterior: anterior && anterior !== condicao ? anterior : undefined,
+        motivo: ehCorrecao ? motivo : undefined,
         autorId: ator.id,
         criadoEm: agora(),
       },
       ...st.registros,
     ],
   }))
-  auditar('clinica.odontograma', 'paciente', pacienteId, `Dente ${dente} → ${condicao}`)
+  auditar(
+    ehCorrecao ? 'clinica.odontograma.correcao' : 'clinica.odontograma',
+    'paciente',
+    pacienteId,
+    `Dente ${dente} ${face}: ${anterior ?? '—'} → ${condicao}${ehCorrecao ? ` (motivo: ${motivo})` : ''}`,
+  )
   toast(`Dente ${dente}: condição registrada.`)
   return true
 }
@@ -874,6 +944,13 @@ export function salvarEvolucao(
   if (typeof texto !== 'string' || !texto.trim()) return negar('Escreva a evolução antes de salvar.')
   const invalido = vinculoClinicoInvalido(s, ator, pacienteId, atendimentoId)
   if (invalido) return negar(invalido)
+
+  // Evolução nova só com o paciente em cadeira. Depois que o atendimento
+  // encerra, o que for acrescentado entra como adendo (com motivo).
+  const at = atendimentoId ? s.atendimentos.find((x) => x.id === atendimentoId) : undefined
+  if (!at) return negar('Selecione o atendimento em curso para registrar a evolução.')
+  if (at.status !== 'EM')
+    return negar('Evolução nova só com o paciente em atendimento. Para completar um atendimento encerrado, registre um adendo.')
 
   const esp = especialidadeDoContexto(s, ator, atendimentoId, especialidadeId)
   if (!esp) return negar('Selecione o atendimento antes de salvar a evolução.')
@@ -905,6 +982,7 @@ export function validarEvolucao(id: number): boolean {
   const e = s.evolucoes.find((x) => x.id === id)
   if (!e) return negar('Evolução não encontrada.')
   if (!dentroDoEscopo(ator, e.especialidadeId)) return negar('Evolução fora da sua especialidade.')
+  if (e.validadoPorId) return negar('Esta evolução já foi validada. Para corrigir, registre um adendo.')
 
   setState((st) => ({
     evolucoes: st.evolucoes.map((x) =>
@@ -913,6 +991,48 @@ export function validarEvolucao(id: number): boolean {
   }))
   auditar('clinica.validar', 'evolucao', id)
   toast('Evolução validada.')
+  return true
+}
+
+/**
+ * Retificação de evolução: o texto assinado NUNCA é alterado. A correção entra
+ * como adendo (nova evolução) que aponta para a original e traz o motivo.
+ * Quem pode: o autor da original ou o supervisor/admin da especialidade.
+ */
+export function retificarEvolucao(id: number, novoTexto: string, motivoInformado: string): boolean {
+  const s = getState()
+  const ator = usuarioAtual(s)
+  if (!pode(ator, 'clinica.editar')) return negar('Seu perfil não edita prontuário.')
+  const alvo = s.evolucoes.find((x) => x.id === id)
+  if (!alvo) return negar('Evolução não encontrada.')
+  // Adendo de adendo aponta sempre para a evolução original.
+  const original = alvo.adendoDeId ? s.evolucoes.find((x) => x.id === alvo.adendoDeId) ?? alvo : alvo
+  if (!dentroDoEscopo(ator, original.especialidadeId)) return negar('Evolução fora da sua especialidade.')
+  if (original.autorId !== ator.id && !pode(ator, 'clinica.validar'))
+    return negar('Somente o autor ou o professor supervisor podem retificar esta evolução.')
+  const corpo = texto(novoTexto, 5000)
+  const motivo = texto(motivoInformado, 300)
+  if (!corpo) return negar('Escreva o texto do adendo.')
+  if (motivo.length < MOTIVO_MIN) return negar(`Informe o motivo da retificação (mínimo ${MOTIVO_MIN} caracteres).`)
+
+  setState((st) => ({
+    evolucoes: [
+      {
+        id: nextId(st.evolucoes),
+        pacienteId: original.pacienteId,
+        atendimentoId: original.atendimentoId,
+        especialidadeId: original.especialidadeId,
+        autorId: ator.id,
+        texto: corpo,
+        criadoEm: agora(),
+        adendoDeId: original.id,
+        motivo,
+      },
+      ...st.evolucoes,
+    ],
+  }))
+  auditar('clinica.adendo', 'paciente', original.pacienteId, `Evolução #${original.id} — motivo: ${motivo}`)
+  toast('Adendo registrado. O texto original continua no prontuário.')
   return true
 }
 
@@ -980,14 +1100,21 @@ export function anexarArquivo(d: {
 // Documentos clínicos
 // ---------------------------------------------------------------------------
 
-export function emitirDocumento(d: {
+interface NovoDocumento {
   pacienteId: number
   atendimentoId?: number
   especialidadeId?: number
   tipo: TipoDocumento
   titulo: string
   conteudo: string
-}): Documento | null {
+}
+
+/** Ação pública: um documento novo nunca chega "como retificação" pelo cliente. */
+export function emitirDocumento(d: NovoDocumento): Documento | null {
+  return emitir(d)
+}
+
+function emitir(d: NovoDocumento, ret?: { retificaId: number; motivo: string }): Documento | null {
   const s = getState()
   const ator = usuarioAtual(s)
   if (!pode(ator, 'documento.emitir')) return null
@@ -1031,6 +1158,7 @@ export function emitirDocumento(d: {
     conteudo: d.conteudo.trim(),
     emitidoPorId: ator.id,
     emitidoEm: agora(),
+    ...(ret ? { retificaId: ret.retificaId, motivo: ret.motivo } : {}),
   }
 
   setState((st) => ({ documentos: [doc, ...st.documentos] }))
@@ -1046,6 +1174,7 @@ export function validarDocumento(id: number): boolean {
   const d = s.documentos.find((x) => x.id === id)
   if (!d) return negar('Documento não encontrado.')
   if (!dentroDoEscopo(ator, d.especialidadeId)) return negar('Documento fora da sua especialidade.')
+  if (d.validadoPorId) return negar('Este documento já foi validado. Para corrigir, emita uma retificação.')
 
   setState((st) => ({
     documentos: st.documentos.map((x) =>
@@ -1055,6 +1184,47 @@ export function validarDocumento(id: number): boolean {
   auditar('documento.validar', 'documento', id, d.numero)
   toast('Documento validado.')
   return true
+}
+
+/**
+ * Retificação de documento: emite um NOVO documento (novo número) que
+ * referencia o original. O original permanece guardado exatamente como saiu.
+ */
+export function retificarDocumento(id: number, novoConteudo: string, motivoInformado: string): Documento | null {
+  const s = getState()
+  const ator = usuarioAtual(s)
+  const original = s.documentos.find((x) => x.id === id)
+  if (!original) {
+    toast('Documento não encontrado.')
+    return null
+  }
+  if (s.documentos.some((x) => x.retificaId === id)) {
+    toast('Este documento já foi retificado. Retifique a versão mais recente.')
+    return null
+  }
+  if (original.emitidoPorId !== ator.id && !pode(ator, 'documento.validar')) {
+    toast('Somente quem emitiu ou o professor supervisor podem retificar.')
+    return null
+  }
+  const motivo = texto(motivoInformado, 300)
+  if (motivo.length < MOTIVO_MIN) {
+    toast(`Informe o motivo da retificação (mínimo ${MOTIVO_MIN} caracteres).`)
+    return null
+  }
+  const doc = emitir(
+    {
+      pacienteId: original.pacienteId,
+      atendimentoId: original.atendimentoId,
+      especialidadeId: original.especialidadeId,
+      tipo: original.tipo,
+      titulo: original.titulo.replace(/ \(retificação de .*\)$/, '') + ` (retificação de ${original.numero})`,
+      conteudo: novoConteudo,
+    },
+    { retificaId: original.id, motivo },
+  )
+  if (doc)
+    auditar('documento.retificar', 'paciente', original.pacienteId, `${original.numero} → ${doc.numero} — motivo: ${motivo}`)
+  return doc
 }
 
 // ---------------------------------------------------------------------------

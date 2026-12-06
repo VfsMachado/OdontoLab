@@ -305,5 +305,104 @@ if (colega) {
 const concluido = dadosAtuais().atendimentos.find((x) => x.status === 'CO')!
 ok('atendimento concluído não é editável', !podeEditarAtendimento(admin, concluido))
 
+// --- prontuário só-acréscimo (assinatura, adendo, trilha)
+import { prontuarioDoPaciente } from '../src/lib/visibilidade'
+import { exigirProntuarioIntacto } from '../server/repositorio'
+iniciarEstado(structuredClone(dadosSeed))
+const emPr = dadosAtuais().atendimentos.find((x) => x.status === 'EM' && x.alunoId)!
+const autorPr = emPr.alunoId!
+const supPr = dadosSeed.usuarios.find((u) => u.perfil === 'PROFESSOR' && u.especialidadeIds.includes(emPr.especialidadeId))!
+ok('aluno assina evolução no atendimento em cadeira', executarAcao(autorPr, 'salvarEvolucao', [emPr.pacienteId, 'Texto original assinado.', emPr.id]).ok)
+const evoPr = dadosAtuais().evolucoes.find((e) => e.texto === 'Texto original assinado.')!
+const encerrado = dadosAtuais().atendimentos.find((x) => x.status === 'CO' && x.alunoId)
+if (encerrado)
+  ok('evolução nova em atendimento encerrado é recusada', !executarAcao(encerrado.alunoId!, 'salvarEvolucao', [encerrado.pacienteId, 'Depois.', encerrado.id]).ok)
+ok('adendo sem motivo é recusado', !executarAcao(autorPr, 'retificarEvolucao', [evoPr.id, 'Correção', 'curto']).ok)
+ok('autor registra adendo com motivo', executarAcao(autorPr, 'retificarEvolucao', [evoPr.id, 'Dente correto é o 36.', 'Dente informado errado na evolução']).ok)
+const depoisAdendo = dadosAtuais().evolucoes
+ok('original continua intacto', depoisAdendo.find((e) => e.id === evoPr.id)!.texto === 'Texto original assinado.')
+const adendo = depoisAdendo.find((e) => e.adendoDeId === evoPr.id)!
+ok('adendo aponta para o original e guarda o motivo', !!adendo && adendo.motivo === 'Dente informado errado na evolução')
+ok('adendo de adendo aponta para o original', executarAcao(supPr.id, 'retificarEvolucao', [adendo.id, 'Complemento.', 'Faltou registrar o anestésico']).ok &&
+  dadosAtuais().evolucoes.filter((e) => e.adendoDeId === evoPr.id).length === 2)
+const intruso = dadosSeed.usuarios.find((u) => u.perfil === 'ALUNO' && u.ativo && u.id !== autorPr && u.especialidadeIds.includes(emPr.especialidadeId))
+if (intruso) ok('outro aluno NÃO retifica evolução alheia', !executarAcao(intruso.id, 'retificarEvolucao', [evoPr.id, 'x', 'motivo qualquer longo']).ok)
+ok('professor valida', executarAcao(supPr.id, 'validarEvolucao', [evoPr.id]).ok)
+ok('validação não é sobrescrita', !executarAcao(1, 'validarEvolucao', [evoPr.id]).ok &&
+  dadosAtuais().evolucoes.find((e) => e.id === evoPr.id)!.validadoPorId === supPr.id)
+
+// odontograma: corrigir no mesmo atendimento exige motivo
+ok('odontograma registra no atendimento em cadeira', executarAcao(autorPr, 'registrarCondicao', [emPr.pacienteId, 36, 'carie', 'Oclusal', { atendimentoId: emPr.id }]).ok)
+ok('corrigir sem motivo é recusado', !executarAcao(autorPr, 'registrarCondicao', [emPr.pacienteId, 36, 'restauracao', 'Oclusal', { atendimentoId: emPr.id }]).ok)
+ok('corrigir com motivo mantém o lançamento antigo', executarAcao(autorPr, 'registrarCondicao', [emPr.pacienteId, 36, 'restauracao', 'Oclusal', { atendimentoId: emPr.id, motivo: 'Era restauração antiga, não cárie' }]).ok &&
+  dadosAtuais().registros.filter((r) => r.pacienteId === emPr.pacienteId && r.dente === 36 && r.face === 'Oclusal').length === 2)
+if (encerrado)
+  ok('odontograma em atendimento encerrado é recusado', !executarAcao(encerrado.alunoId!, 'registrarCondicao', [encerrado.pacienteId, 11, 'carie', 'Oclusal', { atendimentoId: encerrado.id }]).ok)
+
+// documentos: retificação gera número novo e preserva o original
+const docAlvo = dadosAtuais().documentos.find((d) => dentroDoEscopo(supPr, d.especialidadeId))
+if (docAlvo) {
+  const conteudoAntes = docAlvo.conteudo
+  ok('retificação de documento sem motivo é recusada', !executarAcao(supPr.id, 'retificarDocumento', [docAlvo.id, 'Novo', 'x']).ok)
+  ok('professor retifica documento', executarAcao(supPr.id, 'retificarDocumento', [docAlvo.id, 'Conteúdo corrigido', 'Posologia digitada errada']).ok)
+  const novoDoc = dadosAtuais().documentos.find((d) => d.retificaId === docAlvo.id)!
+  ok('documento original intacto e novo com outro número', dadosAtuais().documentos.find((d) => d.id === docAlvo.id)!.conteudo === conteudoAntes && novoDoc.numero !== docAlvo.numero)
+  ok('não retifica duas vezes o mesmo original', !executarAcao(supPr.id, 'retificarDocumento', [docAlvo.id, 'Outro', 'Outra correção qualquer']).ok)
+  ok('emitirDocumento não aceita se passar por retificação', (() => {
+    executarAcao(supPr.id, 'emitirDocumento', [{ pacienteId: docAlvo.pacienteId, especialidadeId: docAlvo.especialidadeId, atendimentoId: docAlvo.atendimentoId, tipo: 'RELATORIO', titulo: 'T', conteudo: 'C', retificaId: 1, motivo: 'forjado aqui' }])
+    return !dadosAtuais().documentos.some((d) => d.titulo === 'T' && d.retificaId)
+  })())
+}
+
+// conteúdo clínico só sai sob demanda
+const vEstado = dadosVisiveis(supPr, dadosAtuais())
+ok('estado geral não leva texto de evolução', vEstado.evolucoes.every((e) => e.texto === ''))
+ok('estado geral não leva odontograma', vEstado.registros.length === 0)
+ok('estado geral não leva conteúdo de documento', vEstado.documentos.every((d) => d.conteudo === ''))
+const pr = prontuarioDoPaciente(supPr, dadosAtuais(), emPr.pacienteId)
+ok('prontuário aberto traz o conteúdo', !!pr && pr.evolucoes.some((e) => e.texto === 'Texto original assinado.'))
+ok('recepção não abre prontuário', prontuarioDoPaciente(recepcao, dadosAtuais(), emPr.pacienteId) === null)
+const pacForaTiago = dadosAtuais().pacientes.find((p) => p.nome === 'Lúcia Ferreira')!
+ok('aluno não abre prontuário fora do escopo', prontuarioDoPaciente(alunoTiago, dadosAtuais(), pacForaTiago.id) === null)
+
+// última barreira antes do banco
+const antesG = dadosAtuais()
+const lancou = (fn: () => void) => {
+  try {
+    fn()
+    return false
+  } catch {
+    return true
+  }
+}
+ok('banco recusa reescrever evolução', lancou(() =>
+  exigirProntuarioIntacto(antesG, { ...antesG, evolucoes: antesG.evolucoes.map((e) => (e.id === evoPr.id ? { ...e, texto: 'adulterado' } : e)) })))
+ok('banco recusa apagar evolução', lancou(() =>
+  exigirProntuarioIntacto(antesG, { ...antesG, evolucoes: antesG.evolucoes.filter((e) => e.id !== evoPr.id) })))
+ok('banco recusa trocar quem validou', lancou(() =>
+  exigirProntuarioIntacto(antesG, { ...antesG, evolucoes: antesG.evolucoes.map((e) => (e.id === evoPr.id ? { ...e, validadoPorId: 1 } : e)) })))
+ok('banco aceita preencher validação pela primeira vez', !lancou(() =>
+  exigirProntuarioIntacto(antesG, { ...antesG, evolucoes: antesG.evolucoes.map((e) => (e.id === adendo.id ? { ...e, validadoPorId: supPr.id, validadoEm: '2026-12-06T10:00' } : e)) })))
+
+// --- LGPD: arquivar em vez de apagar
+iniciarEstado(structuredClone(deslocarDatas(dadosSeed, 0)))
+const emUso = new Set(dadosAtuais().atendimentos.filter((x) => x.status === 'FI' || x.status === 'EM').map((x) => x.pacienteId))
+const livre = dadosAtuais().atendimentos.find((x) => x.status === 'AG' && !emUso.has(x.pacienteId))
+const pacAg = (livre ?? dadosAtuais().atendimentos[0]).pacienteId
+const ocupado = !livre
+ok('existe paciente agendado livre para o teste', !ocupado)
+ok('recepção NÃO arquiva paciente', !executarAcao(2, 'arquivarPaciente', [pacAg, 'Pedido do titular via LGPD']).ok)
+ok('arquivar exige motivo', !executarAcao(1, 'arquivarPaciente', [pacAg, 'curto']).ok)
+if (!ocupado) {
+  ok('admin arquiva paciente', executarAcao(1, 'arquivarPaciente', [pacAg, 'Pedido do titular via LGPD']).ok)
+  ok('paciente continua no banco, inativo', dadosAtuais().pacientes.some((p) => p.id === pacAg && !p.ativo))
+  ok('agendamentos futuros cancelados', !dadosAtuais().atendimentos.some((x) => x.pacienteId === pacAg && x.status === 'AG'))
+  ok('paciente arquivado não é agendado', !executarAcao(1, 'criarAtendimento', [{ pacienteId: pacAg, especialidadeId: 1, data: somarDias(dataISO(), 3), hora: '09:00' }]).ok)
+  ok('admin reativa', executarAcao(1, 'reativarPaciente', [pacAg]).ok)
+}
+const pacEd = dadosAtuais().pacientes[0]
+executarAcao(2, 'editarPaciente', [pacEd.id, { ...pacEd, nascimento: pacEd.nascimento, alergias: 'Nenhuma', anamnese: '' } as unknown as Record<string, string>])
+ok('trilha guarda alergia anterior ao editar', pacEd.alergias === 'Nenhuma' || dadosAtuais().auditoria.some((e) => e.acao === 'paciente.editar' && String(e.detalhe).includes(`"${pacEd.alergias}"`)))
+
 console.log(`\n${falhas === 0 ? 'TODAS AS VERIFICAÇÕES PASSARAM' : `${falhas} FALHA(S)`}`)
 process.exit(falhas === 0 ? 0 : 1)
