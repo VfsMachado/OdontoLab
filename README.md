@@ -138,8 +138,8 @@ npm run dev        # API (porta 3333) + tela (http://localhost:5173)
 ```
 
 Sem configurar nada, os dados ficam num arquivo local (`data/`). Para usar o **Supabase**,
-copie `.env.example` para `.env`, preencha e rode `npm run db:setup`
-(passo a passo completo em [`docs/DEPLOY.md`](docs/DEPLOY.md)).
+crie um `.env` com as variáveis de [`docs/DEPLOY.md`](docs/DEPLOY.md) e rode `npm run db:setup`
+(passo a passo completo lá).
 
 ```bash
 npm test             # regras de domínio + corte por perfil + motor do servidor

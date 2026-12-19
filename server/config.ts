@@ -1,5 +1,5 @@
 // Configuração do servidor — tudo por variável de ambiente (arquivo `.env` em
-// desenvolvimento; painel da Vercel em produção). Veja `.env.example`.
+// desenvolvimento; painel da Vercel em produção). Veja `docs/DEPLOY.md`.
 import { config as carregarEnv } from 'dotenv'
 import { randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'

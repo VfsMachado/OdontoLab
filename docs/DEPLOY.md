@@ -14,7 +14,7 @@ Navegador ──► Vercel ──┬── tela (dist/, arquivos estáticos)
 
 1. Crie o projeto em **supabase.com** → *New project*, região **South America (São Paulo)**.
    Guarde a senha do banco.
-2. No seu computador, na pasta do projeto, copie `.env.example` para `.env` e preencha:
+2. No seu computador, na pasta do projeto, crie um arquivo `.env` com estas variáveis (ele nunca vai para o GitHub):
    - `DATABASE_URL` → botão **Connect** do projeto → **Transaction pooler** (porta 6543),
      trocando `[YOUR-PASSWORD]` pela senha do banco.
    - `SUPABASE_URL` e `SUPABASE_SERVICE_ROLE_KEY` → *Project Settings → API*.
