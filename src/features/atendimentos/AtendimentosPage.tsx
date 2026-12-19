@@ -99,7 +99,7 @@ function Cartao({ a, onConcluido }: { a: Atendimento; onConcluido: (a: Atendimen
         )}
         {pendente && (
           <span className="bd warn" style={{ fontSize: 10 }} title="Conclusão aguardando o professor">
-            <ShieldCheck size={11} /> Validar
+            <ShieldCheck size={11} /> {pode(usuario, 'clinica.validar') ? 'Validar' : 'Aguardando validação'}
           </span>
         )}
       </div>
@@ -355,7 +355,11 @@ export default function AtendimentosPage() {
                     <td>{aluno}</td>
                     <td>
                       <span className="bd">{STATUS_LABEL[a.status]}</span>{' '}
-                      {aguardaValidacao(a) && <span className="bd warn">Validar</span>}
+                      {aguardaValidacao(a) && (
+                        <span className="bd warn">
+                          {pode('clinica.validar') ? 'Validar' : 'Aguardando validação'}
+                        </span>
+                      )}
                     </td>
                     <td>
                       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>

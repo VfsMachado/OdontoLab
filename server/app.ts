@@ -10,6 +10,7 @@ import type { NextFunction, Request, Response } from 'express'
 import multer from 'multer'
 import { randomBytes } from 'node:crypto'
 import { dentroDoEscopo, pode } from '../src/domain/perfis'
+import type { Acao } from '../src/domain/perfis'
 import { POLITICAS } from '../src/domain/politicas'
 import type { Usuario } from '../src/domain/types'
 import { SENHA_MIN, anexarArquivo, auditar } from '../src/lib/api'
@@ -29,6 +30,7 @@ import {
 } from './auth'
 import { CONFIG, NA_VERCEL } from './config'
 import { ehAcao, rodar, rodarAcao } from './motor'
+import type { NomeAcao } from './motor'
 import { repo } from './repo'
 import type { Contexto, Credencial } from './repositorio'
 import { CUSTO_BCRYPT } from './semente'
@@ -36,6 +38,14 @@ import { CUSTO_BCRYPT } from './semente'
 const HASH_FALSO = bcrypt.hashSync(randomBytes(12).toString('hex'), CUSTO_BCRYPT)
 
 const visivel = (u: Usuario, d: Dados) => dadosVisiveis(u, d)
+
+/** Ações que exigem permissão específica além da regra de negócio (resposta 403). */
+const PERMISSAO_EXIGIDA: Partial<Record<NomeAcao, Acao>> = {
+  validarAtendimento: 'clinica.validar',
+  validarEvolucao: 'clinica.validar',
+  validarDocumento: 'documento.validar',
+}
+const MSG_SO_PROFESSOR = 'Somente o professor supervisor (ou o administrador) pode validar.'
 
 /** Dados completos (menos auditoria) — só quando a tela realmente precisa. */
 const dadosCompletos = () => repo().ler((ctx) => ctx.dados)
@@ -278,8 +288,14 @@ export function criarApp() {
     if (!ehAcao(nome)) return erro(res, 404, 'NAO_ENCONTRADO', 'Ação inexistente.')
     if (!Array.isArray(args) || args.length > 6) return erro(res, 422, 'VALIDACAO', 'Parâmetros inválidos.')
     const ator = req.usuario!
+    // Validação clínica: só quem tem a permissão (professor supervisor ou admin).
+    // Recusa com 403 antes de rodar a regra (que também bloqueia, como 2ª barreira).
+    const exigida = PERMISSAO_EXIGIDA[nome]
+    const proibido = !!exigida && !pode(ator, exigida)
 
     const r = await repo().transacao(async (ctx) => {
+      if (proibido)
+        return { ok: false, alterou: false, mensagem: MSG_SO_PROFESSOR, resultado: undefined as unknown, depois: ctx.dados }
       const x = rodarAcao(ctx.dados, ator.id, nome, args)
       if (!x.ok) return x
       if (x.alterou) await ctx.salvar(x.depois)
@@ -309,6 +325,7 @@ export function criarApp() {
       estado: visivel(ator, r.depois),
       versao: await repo().versao(),
     }
+    if (proibido) return erro(res, 403, 'NAO_AUTORIZADO', MSG_SO_PROFESSOR, corpo)
     if (!r.ok) return erro(res, 422, 'REGRA', r.mensagem ?? 'Ação não permitida.', corpo)
     res.json({ ok: true, ...corpo })
   })
