@@ -209,7 +209,7 @@ const baseUser = { nome: 'Novo Aluno', email: 'novo@x.com', perfil: 'ALUNO', esp
 ok('aluno sem supervisor recusado', !executarAcao(1, 'criarUsuario', [baseUser]).ok)
 ok('supervisor de outra especialidade recusado', !executarAcao(1, 'criarUsuario', [{ ...baseUser, supervisorId: '3' }]).ok)
 ok('aluno com supervisor da especialidade', executarAcao(1, 'criarUsuario', [{ ...baseUser, supervisorId: '4' }]).ok)
-ok('admin não troca o próprio perfil', !executarAcao(1, 'editarUsuario', [1, { nome: 'Coordenação OdontoLab', email: 'admin@odontolab.edu.br', perfil: 'RECEPCAO' }]).ok)
+ok('admin não troca o próprio perfil', !executarAcao(1, 'editarUsuario', [1, { nome: 'Coordenação NexusDents', email: 'admin@odontolab.edu.br', perfil: 'RECEPCAO' }]).ok)
 
 // --- conclusão do atendimento
 const emCadeira = dadosAtuais().atendimentos.find((x) => x.status === 'EM' && x.alunoId)!

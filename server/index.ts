@@ -1,5 +1,5 @@
 // ============================================================================
-// Servidor local do OdontoLab
+// Servidor local do NexusDents
 //   npm run dev    → API (3333) + Vite (5173) com proxy
 //   npm start      → API + tela compilada (dist/) na mesma porta
 // Na Vercel quem roda é `api/index.ts` (mesma API, sem app.listen).
@@ -25,7 +25,7 @@ if (temFront) {
 tratarErros(app)
 
 app.listen(CONFIG.porta, CONFIG.host, () => {
-  console.log(`OdontoLab API em http://${CONFIG.host === '0.0.0.0' ? 'localhost' : CONFIG.host}:${CONFIG.porta}/api/v1`)
+  console.log(`NexusDents API em http://${CONFIG.host === '0.0.0.0' ? 'localhost' : CONFIG.host}:${CONFIG.porta}/api/v1`)
   if (temFront) console.log(`Sistema em      http://localhost:${CONFIG.porta}`)
   console.log(`Banco:          ${repo().nome}`)
   console.log(`Anexos:         ${usaSupabaseStorage() ? `Supabase Storage (bucket ${CONFIG.bucket})` : 'pasta data/anexos'}`)

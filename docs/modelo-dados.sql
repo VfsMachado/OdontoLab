@@ -1,5 +1,5 @@
 -- ============================================================================
--- OdontoLab — modelo de dados PostgreSQL 15+ (clínica-escola de Odontologia)
+-- NexusDents — modelo de dados PostgreSQL 15+ (clínica-escola de Odontologia)
 -- ----------------------------------------------------------------------------
 -- Como usar: rode via migration (ex.: Prisma/Supabase CLI). O script assume
 --        banco vazio; não é idempotente (enums e tabelas usam CREATE puro).

@@ -1,3 +1,4 @@
+import Logo from '../../components/Logo'
 // ============================================================================
 // Folha do documento clínico (prescrição, atestado, relatório)
 // ----------------------------------------------------------------------------
@@ -47,12 +48,10 @@ export function FolhaDocumento({ doc, paciente, usuarios, especialidade, substit
 
       <header className="folha-cab">
         <div className="folha-logo" aria-hidden>
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M12 2C6.5 2 4 6.5 4 11c0 3.5 1.5 6 3 8 1 1.5 1.5 3 2.5 3s1.5-2 2.5-2 1.5 2 2.5 2 1.5-1.5 2.5-3c1.5-2 3-4.5 3-8 0-4.5-2.5-9-8-9z" />
-          </svg>
+          <Logo sempreClaro />
         </div>
         <div>
-          <div className="folha-inst">OdontoLab — Clínica-Escola de Odontologia</div>
+          <div className="folha-inst">NexusDents — Clínica-Escola de Odontologia</div>
           <div className="folha-sub">{especialidade ? `Especialidade: ${especialidade}` : 'Atendimento odontológico supervisionado'}</div>
         </div>
         <div className="folha-num">
@@ -108,7 +107,7 @@ export function FolhaDocumento({ doc, paciente, usuarios, especialidade, substit
       </footer>
 
       <p className="folha-rodape">
-        Documento {doc.numero} gerado pelo sistema OdontoLab.
+        Documento {doc.numero} gerado pelo sistema NexusDents.
         {!valido && ' Sem a validação do professor supervisor este documento não tem validade.'}
         {doc.retificaId && doc.motivo && ` Retificação — motivo: ${doc.motivo}.`}
         {substituidoPor && ` Substituído pelo documento ${substituidoPor}.`}

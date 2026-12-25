@@ -51,7 +51,7 @@ async function postgres() {
   try {
     await c.query('begin')
     if (reset) {
-      console.log('--reset: apagando dados do OdontoLab…')
+      console.log('--reset: apagando dados do NexusDents…')
       await c.query('drop schema if exists odontolab cascade')
     }
     await c.query(readFileSync(resolve(raiz, 'supabase/schema.sql'), 'utf8'))

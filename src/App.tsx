@@ -19,7 +19,7 @@ import type { Acao } from './domain/perfis'
 import { nomesDasEspecialidades } from './domain/perfis'
 import { carregarSessao, iniciarSincronizacao, sair } from './lib/servidor'
 import { toggleTheme, useStore, useUsuario } from './lib/store'
-import Logo from './components/Logo'
+import Logo, { NomeMarca } from './components/Logo'
 import LoginPage from './features/auth/LoginPage'
 import TrocarSenhaModal from './features/auth/TrocarSenhaModal'
 import AgendaPage from './features/agenda/AgendaPage'
@@ -100,11 +100,11 @@ function Sistema() {
     <>
       <aside className="sidebar">
         <div className="brand">
-          <div className="brand-icon">
-            <Logo />
-          </div>
+          <Logo />
           <div>
-            <h1 className="brand-title">OdontoLab</h1>
+            <h1 className="brand-title">
+              <NomeMarca />
+            </h1>
             <span className="brand-subtitle">Clínica-escola</span>
           </div>
         </div>

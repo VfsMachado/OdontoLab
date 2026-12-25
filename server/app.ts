@@ -1,5 +1,5 @@
 // ============================================================================
-// API do OdontoLab (Express) — sem estado entre requisições, pronta para
+// API do NexusDents (Express) — sem estado entre requisições, pronta para
 // rodar como função serverless na Vercel ou como servidor comum (index.ts).
 // ============================================================================
 

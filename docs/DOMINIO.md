@@ -1,4 +1,4 @@
-# Domínio OdontoLab — clínica-escola de Odontologia
+# Domínio NexusDents — clínica-escola de Odontologia
 
 Este documento fixa as regras que sustentam o sistema **antes** do backend. Tudo aqui
 está implementado em `src/domain` (TypeScript puro, sem React) e é a referência que o

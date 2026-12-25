@@ -1,10 +1,10 @@
 @import "tailwindcss";
 
 /* ==========================================================================
-   OdontoLab · camada visual (dez/2026)
+   NexusDents · camada visual (dez/2026)
    Direção herdada do Pulso: canvas frio, cartões brancos, UMA cor de ação
-   (azul), coral só para o que é urgente (alergia, falta, risco). Manrope em
-   tudo, números tabulares. Sem brilho, sem degradê, sem rótulo em caixa alta.
+   (o roxo da marca), coral só para o que é urgente (alergia, falta, risco). Manrope em
+   tudo, números tabulares. Sem brilho, sem degradê (só no símbolo), sem rótulo em caixa alta.
    Assinatura: o selo de cadeado dos registros assinados do prontuário.
    ========================================================================== */
 
@@ -15,20 +15,20 @@ html[data-theme="light"] {
   --card-hover: #fafbfd;
   --col: #f3f5f9;
   --col-hover: #e9edf3;
-  --ink: #0d1424;
+  --ink: #0a1440;
   --ink-secondary: #4c566b;
   --mut: #6b7488;
   --side: #f7f8fb;
   --side-card: #ffffff;
   --side-border: rgba(13, 20, 36, 0.07);
   --side-hover: rgba(13, 20, 36, 0.045);
-  --ac: #1f56ff;
-  --ac-hover: #1846d6;
-  --ac-ink: #1a47d9;
-  --ac-light: #e8eeff;
+  --ac: #5b1f96;
+  --ac-hover: #481778;
+  --ac-ink: #5b1f96;
+  --ac-light: #f1eafa;
   --bd: rgba(13, 20, 36, 0.08);
   --bd-strong: rgba(13, 20, 36, 0.14);
-  --bd-focus: #1f56ff;
+  --bd-focus: #5b1f96;
   --pulso: #e8364e;
   --bad: #d42a41;
   --bad-bg: #fdecee;
@@ -36,8 +36,8 @@ html[data-theme="light"] {
   --warn-bg: #fdf1e7;
   --ok: #0f7d4e;
   --ok-bg: #e5f5ec;
-  --info: #1f56ff;
-  --info-bg: #e8eeff;
+  --info: #0b4f8a;
+  --info-bg: #e6f0f8;
   --purple: #6a4bd1;
   --purple-bg: #efebfb;
   --shadow-sm: 0 1px 2px rgba(13, 20, 36, 0.04);
@@ -62,13 +62,13 @@ html[data-theme="dark"] {
   --side-card: #11151f;
   --side-border: rgba(238, 241, 247, 0.07);
   --side-hover: rgba(238, 241, 247, 0.05);
-  --ac: #3d66f5;
-  --ac-hover: #6a91ff;
-  --ac-ink: #8eaaff;
-  --ac-light: rgba(76, 123, 255, 0.14);
+  --ac: #7d45c4;
+  --ac-hover: #8d55d4;
+  --ac-ink: #c3a2f2;
+  --ac-light: rgba(154, 102, 222, 0.16);
   --bd: rgba(238, 241, 247, 0.08);
   --bd-strong: rgba(238, 241, 247, 0.14);
-  --bd-focus: #4c7bff;
+  --bd-focus: #a67ae6;
   --pulso: #ff5a70;
   --bad: #ff7486;
   --bad-bg: rgba(255, 90, 112, 0.12);
@@ -76,8 +76,8 @@ html[data-theme="dark"] {
   --warn-bg: rgba(240, 163, 94, 0.12);
   --ok: #4fc98d;
   --ok-bg: rgba(79, 201, 141, 0.12);
-  --info: #8eaaff;
-  --info-bg: rgba(76, 123, 255, 0.14);
+  --info: #7db7ea;
+  --info-bg: rgba(125, 183, 234, 0.13);
   --purple: #b3a1f5;
   --purple-bg: rgba(179, 161, 245, 0.12);
   --shadow-sm: none;
@@ -135,30 +135,47 @@ body {
   padding: 0 8px 20px;
 }
 
-.brand-icon {
-  width: 36px;
-  height: 36px;
-  background: var(--ac);
-  border-radius: 10px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: #ffffff;
+/* Marca NexusDents: símbolo com o degradê do logotipo, nome em marinho e roxo */
+.marca-simbolo {
+  width: 44px;
+  height: auto;
   flex-shrink: 0;
+  display: block;
 }
 
-.logo-svg {
-  width: 20px;
-  height: 20px;
+.marca-simbolo stop {
+  stop-color: var(--claro);
+}
+
+html[data-theme="dark"] .marca-simbolo:not(.sempre-claro) stop {
+  stop-color: var(--escuro);
+}
+
+.marca-nome {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.marca-nome .nexus {
+  fill: #03164f;
+}
+
+.marca-nome .dents {
+  fill: #5a1c90;
+}
+
+html[data-theme="dark"] .marca-nome .nexus {
+  fill: var(--ink);
+}
+
+html[data-theme="dark"] .marca-nome .dents {
+  fill: var(--ac-ink);
 }
 
 .brand-title {
-  font-size: 17px;
-  font-weight: 600;
-  margin: 0;
-  letter-spacing: -0.01em;
-  color: var(--ink);
-  line-height: 1.15;
+  width: 146px;
+  margin: 2px 0 5px;
 }
 
 .brand-subtitle {
@@ -817,7 +834,7 @@ textarea {
   outline: 3px solid var(--ac);
   outline-offset: 2px;
   transform: translateY(-3px);
-  box-shadow: 0 0 12px rgba(20, 184, 166, 0.45);
+  box-shadow: 0 4px 12px -4px rgba(91, 31, 150, 0.4);
 }
 
 .leg {
@@ -899,9 +916,9 @@ textarea {
   left: 50%;
   bottom: 24px;
   transform: translateX(-50%);
-  background: #061013;
-  color: #5eead4;
-  border: 1px solid rgba(94, 234, 212, 0.4);
+  background: #0a1440;
+  color: #ffffff;
+  border: 1px solid rgba(195, 162, 242, 0.35);
   padding: 12px 20px;
   border-radius: 12px;
   z-index: 60;
@@ -916,7 +933,7 @@ textarea {
 }
 
 .toast-icon {
-  color: #2dd4bf;
+  color: #c3a2f2;
 }
 
 @keyframes slideToast {
@@ -1052,28 +1069,17 @@ textarea {
   align-items: center;
   gap: 12px;
   padding-bottom: 12px;
-  border-bottom: 2px solid var(--ac);
+  border-bottom: 2px solid #5a1c90;
 }
 
-.folha-logo {
-  width: 38px;
-  height: 38px;
-  border-radius: 10px;
-  background: var(--ac);
-  color: #fff;
-  display: grid;
-  place-items: center;
-}
-
-.folha-logo svg {
-  width: 22px;
-  height: 22px;
+.folha-logo .marca-simbolo {
+  width: 46px;
 }
 
 .folha-inst {
   font-weight: 600;
   font-size: 14px;
-  color: #0b3b3a;
+  color: #03164f;
 }
 
 .folha-sub {
@@ -1107,7 +1113,7 @@ textarea {
   gap: 6px 16px;
   margin: 0 0 16px;
   padding: 10px 12px;
-  background: #f3f7f7;
+  background: #f5f4f9;
   border-radius: 8px;
 }
 
@@ -1289,16 +1295,21 @@ textarea {
 }
 
 .login-brand {
-  display: flex;
-  align-items: center;
-  gap: 12px;
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+  text-align: center;
+  padding-bottom: 4px;
+}
+
+.login-brand .marca-simbolo {
+  width: 104px;
 }
 
 .login-brand h1 {
-  margin: 0;
-  font-size: 20px;
-  font-weight: 600;
-  letter-spacing: -0.02em;
+  width: 232px;
+  max-width: 100%;
+  margin: 0 auto 8px;
 }
 
 .login-brand span {
@@ -2122,7 +2133,7 @@ textarea:focus {
   line-height: 1.6;
 }
 
-/* Assinatura: o selo de cadeado é o detalhe próprio do OdontoLab */
+/* Assinatura: o selo de cadeado é o detalhe próprio do NexusDents */
 .assinatura {
   display: inline-flex;
   align-items: center;
@@ -2229,7 +2240,7 @@ textarea:focus {
   }
 }
 
-/* Dentro dos cartões a ação principal é tonal: o azul cheio fica para o topo da tela */
+/* Dentro dos cartões a ação principal é tonal: o roxo cheio fica para o topo da tela */
 .card button.p,
 .painel-atendimento button.sm.p {
   background: var(--ac-light);

@@ -4,7 +4,7 @@ import { PERFIL_LABEL } from '../../domain/perfis'
 import { buscarConfigLogin, entrar } from '../../lib/servidor'
 import type { ConfigLogin } from '../../lib/servidor'
 import { toggleTheme, useStore } from '../../lib/store'
-import Logo from '../../components/Logo'
+import Logo, { NomeMarca } from '../../components/Logo'
 
 export default function LoginPage() {
   const aviso = useStore((s) => s.aviso)
@@ -41,12 +41,12 @@ export default function LoginPage() {
 
       <form className="login-card" onSubmit={onSubmit} noValidate>
         <div className="login-brand">
-          <div className="brand-icon">
-            <Logo />
-          </div>
+          <Logo />
           <div>
-            <h1>OdontoLab</h1>
-            <span>Clínica-Escola de Odontologia</span>
+            <h1>
+              <NomeMarca />
+            </h1>
+            <span>Sistema de gestão para clínicas odontológicas escola</span>
           </div>
         </div>
 
@@ -70,7 +70,7 @@ export default function LoginPage() {
             required
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            placeholder="nome@odontolab.edu.br"
+            placeholder="nome@instituicao.edu.br"
           />
         </label>
 

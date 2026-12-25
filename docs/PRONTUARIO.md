@@ -3,7 +3,7 @@
 Este documento responde a uma crítica feita por um projetista sobre sistemas de
 clínica: prontuário não pode funcionar como um editor de texto. Quem acessa
 precisa ficar registrado, o que foi assinado não pode ser editado e uma correção
-nunca sobrescreve o original. O OdontoLab segue estas regras desde a v1.4.
+nunca sobrescreve o original. O NexusDents segue estas regras desde a v1.4.
 
 ## 1. Salvar é assinar
 

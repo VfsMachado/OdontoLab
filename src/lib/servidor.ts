@@ -1,5 +1,5 @@
 // ============================================================================
-// Cliente HTTP do OdontoLab
+// Cliente HTTP do NexusDents
 // ----------------------------------------------------------------------------
 // - Sessão: cookie httpOnly definido pelo servidor (o JS nunca vê o token).
 // - Ações: a tela aplica a regra localmente (resposta instantânea) e envia ao

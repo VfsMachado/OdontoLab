@@ -33,7 +33,7 @@ export const especialidades: Especialidade[] = [
 export const usuarios: Usuario[] = [
   {
     id: 1,
-    nome: 'Coordenação OdontoLab',
+    nome: 'Coordenação NexusDents',
     email: 'admin@odontolab.edu.br',
     perfil: 'ADMIN',
     ativo: true,

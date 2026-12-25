@@ -1,5 +1,5 @@
 // ============================================================================
-// Modelo de domínio do OdontoLab — clínica-escola de Odontologia
+// Modelo de domínio do NexusDents — clínica-escola de Odontologia
 // ----------------------------------------------------------------------------
 // Camada PURA: sem React, sem I/O, sem estado. É o contrato que o front-end e o
 // futuro backend (REST/Prisma/Supabase) devem compartilhar.

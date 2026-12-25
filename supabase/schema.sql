@@ -1,5 +1,5 @@
 -- ============================================================================
--- OdontoLab — esquema do banco (Supabase / PostgreSQL)
+-- NexusDents — esquema do banco (Supabase / PostgreSQL)
 -- ----------------------------------------------------------------------------
 -- Aplicado automaticamente por `npm run db:setup` (pode rodar mais de uma vez).
 --

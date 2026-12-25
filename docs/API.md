@@ -1,4 +1,4 @@
-# Contrato de API — OdontoLab
+# Contrato de API — NexusDents
 
 Rascunho do backend alvo. Espelha `src/domain/contratos.ts` e as ações já implementadas em
 `src/lib/api.ts`. Enquanto não existe servidor, o front usa o adaptador em memória com a

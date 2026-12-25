@@ -1,4 +1,6 @@
-# 🦷 OdontoLab — Gestão de Clínica-Escola de Odontologia
+![NexusDents](docs/marca/nexusdents.svg)
+
+# NexusDents — Sistema de gestão para clínicas odontológicas escola
 
 [![React](https://img.shields.io/badge/React-18.3-61dafb?style=for-the-badge&logo=react&logoColor=black)](https://react.dev/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.6-3178c6?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
@@ -7,6 +9,9 @@
 
 Sistema web para **clínica-escola de Odontologia**: o paciente é atendido por alunos, sob
 supervisão de professores, e cada aluno só enxerga a fatia da sua **especialidade**.
+
+> **Nome:** o projeto se chamava OdontoLab. Endereço, repositório, variáveis `ODONTOLAB_*`,
+> schema do banco e e-mails de demonstração mantêm o nome antigo de propósito.
 
 > **Estado do projeto:** sistema funcional com **login real** e **servidor Node.js**.
 > Os dados ficam gravados no servidor (arquivo local em `data/`), cada perfil só recebe
@@ -102,7 +107,7 @@ Senha de todas as contas: **`odontolab`** (a tela de login lista as contas para 
 
 | Usuário | Perfil | Especialidades |
 |---|---|---|
-| Coordenação OdontoLab | Administrador | todas |
+| Coordenação NexusDents | Administrador | todas |
 | Camila Reis | Recepção | todas (sem clínico) |
 | Prof. Dr. Rafael Nogueira | Professor | Ortodontia, Implantodontia |
 | Profa. Dra. Helena Costa | Professor | Clínica Geral, Endodontia, Periodontia, HOF |
@@ -122,7 +127,7 @@ aviso de "atendimento em outra especialidade".
 ## 🛠️ Tecnologias
 
 - React 18.3 + TypeScript 5.6
-- Vite 6 + Tailwind CSS v4 (visual inspirado no Pulso: canvas frio, cartões brancos, azul como única cor de ação, Manrope; tema claro por padrão e escuro opcional)
+- Vite 6 + Tailwind CSS v4 (visual inspirado no Pulso: canvas frio, cartões brancos, roxo da marca como única cor de ação, Manrope; tema claro por padrão e escuro opcional)
 - Lucide React (ícones) e React Router 6
 - Estado reativo minimalista com `useSyncExternalStore`
 
